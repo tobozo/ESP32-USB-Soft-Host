@@ -4,23 +4,24 @@
 What is it?
 -----------
 
-This is mainly a wrapper around the excellent work of [Dmitry Samsonov (@sdima1357)](https://github.com/sdima1357)
-with [esp32_usb_soft_host](https://github.com/sdima1357/esp32_usb_soft_host)
+ESP32 USB Soft Host is an Arduino wrapper for [Dmitry Samsonov (@sdima1357)](https://github.com/sdima1357)'s [esp32_usb_soft_host](https://github.com/sdima1357/esp32_usb_soft_host).
 
-Some parts of the code (e.g. the timer group isr calls) have been regressed to fit esp-idf 3.3 needs but it has been tested up to 4.4.2.
+
 
 Compatibility
 -------------
 
-This project requires Espressif [esp32](https://github.com/espressif/arduino-esp32) library:
-- Version `2.0.17` (which is the latest `2.x` release) is recommended which has been verified to work.
-- This project will _not_ compile with the `3.x` versions of the library.
+This project requires Espressif [esp32](https://github.com/espressif/arduino-esp32) core:
+- Version `3.3.12` (which is the latest `3.x` release) is recommended and has been verified to work.
+- Latest release of this library will _not_ work with earlier versions of espressif core `v2.x` and `v1.x`. See [limitations](#Limitations).
 
 
 USB Low Speed is slow
 ---------------------
 
 ESP32 USB-LS Soft host (:warning: LS=low speed) is a pure software implementation of USB host thru general IO pins.
+
+Although this has been tested on single core MCUs, it is strongly recommended to pick an ESP32 model with two cores.
 
 
 Features
@@ -36,9 +37,9 @@ Hardware support
 | Microcontroller | Compatibility   | Comments
 |-----------------|-----------------|----------
 | **ESP32**       | Works           | Tested on ESP32-Wroom/Wrover and works fine as long as the pins aren't shared (beware of the psram pins!). |
-| **ESP32-S2**    | Partial support | |
-| **ESP32-S3**    | Works           | Tested on [Adafruit ESP32-S3 TFT Feather](https://learn.adafruit.com/adafruit-esp32-s3-tft-feather). |
-| **ESP32-C3**    | Unknown         | Untested. |
+| **ESP32-S2**    | Partial support | Single core, works as long as it's the only task. |
+| **ESP32-S3**    | Works           | Tested on [M5CoreS3](https://docs.m5stack.com/en/core/CoreS3) (PortB) and [Adafruit ESP32-S3 TFT Feather](https://learn.adafruit.com/adafruit-esp32-s3-tft-feather). |
+| **ESP32-C3**    | Unknown         | Single core. Untested. |
 | **ESP32-P4**    | Unstable        | Tested on M5Stack Tab5 PortA, works erratically, needs improvement. |
 
 
@@ -48,6 +49,9 @@ Limitations
 As of v0.2.0, only gptimers are used, and the library will error if the esp-idf version (5.5+) doesn't support it.
 
 Use ESP32-UBS-Soft-Host [v0.1.5](https://github.com/tobozo/ESP32-USB-Soft-Host/releases/tag/v0.1.5) if your esp-idf version is < 5.5.
+
+=======
+
 
 
 

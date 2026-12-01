@@ -1,7 +1,7 @@
 #ifndef USH_PINS_H
 #define USH_PINS_H
 
-// This page was generated using php script 'pins2c.php' found in the extra folder of this project.
+// The C source of that document was generated using php script 'pins2c.php' found in the extra folder of this project.
 
 // whether the pin is usable
 typedef enum { USH_YEP, USH_MAYBE, USH_NOPE } ush_pin_avail_t;

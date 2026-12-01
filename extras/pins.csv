@@ -1,0 +1,465 @@
+chip	gpio	usage	analog	rtc_lp_gpio	comment	uart0	usb	strapping	strapping_default	strapping_confidence	strapping_verified
+esp32	0	STRAP ADC	ADC2_CH1	RTC_GPIO11				Boot mode	pull-up	high	2026-11-22
+esp32	1	UART0			TXD	U0TXD					
+esp32	2	STRAP ADC	ADC2_CH2	RTC_GPIO12				Boot mode	pull-down	high	2026-11-22
+esp32	3	UART0			RXD	U0RXD					
+esp32	4	ADC	ADC2_CH0	RTC_GPIO10							
+esp32	5	STRAP						SDIO slave timing	pull-up	high	2026-11-22
+esp32	6	FLASH/PSRAM			SPI0/1						
+esp32	7	FLASH/PSRAM			SPI0/1						
+esp32	8	FLASH/PSRAM			SPI0/1						
+esp32	9	FLASH/PSRAM			SPI0/1						
+esp32	10	FLASH/PSRAM			SPI0/1						
+esp32	11	FLASH/PSRAM			SPI0/1						
+esp32	12	STRAP JTAG ADC	ADC2_CH5	RTC_GPIO15	JTAG			VDD_SDIO voltage (MTDI)	pull-down	high	2026-11-22
+esp32	13	JTAG ADC	ADC2_CH4	RTC_GPIO14	JTAG						
+esp32	14	JTAG ADC	ADC2_CH6	RTC_GPIO16	JTAG						
+esp32	15	STRAP JTAG ADC	ADC2_CH3	RTC_GPIO13	JTAG			ROM log / SDIO slave timing (MTDO)	pull-up	high	2026-11-22
+esp32	16	FLASH/PSRAM			SPI0/1						
+esp32	17	FLASH/PSRAM			SPI0/1						
+esp32	18										
+esp32	19										
+esp32	21										
+esp32	22										
+esp32	23										
+esp32	25	ADC	ADC2_CH8, DAC0	RTC_GPIO6							
+esp32	26	ADC	ADC2_CH9, DAC1	RTC_GPIO7							
+esp32	27	ADC	ADC2_CH7	RTC_GPIO17							
+esp32	32	ADC	ADC1_CH4	RTC_GPIO9							
+esp32	33	ADC	ADC1_CH5	RTC_GPIO8							
+esp32	34	INPUT-ONLY ADC	ADC1_CH6	RTC_GPIO4	GPI						
+esp32	35	INPUT-ONLY ADC	ADC1_CH7	RTC_GPIO5	GPI						
+esp32	36	INPUT-ONLY ADC	ADC1_CH0	RTC_GPIO0	GPI						
+esp32	37	INPUT-ONLY ADC	ADC1_CH1	RTC_GPIO1	GPI						
+esp32	38	INPUT-ONLY ADC	ADC1_CH2	RTC_GPIO2	GPI						
+esp32	39	INPUT-ONLY ADC	ADC1_CH3	RTC_GPIO3	GPI						
+esp32s2	0	STRAP		RTC_GPIO0				Boot mode	pull-up	high	2026-11-22
+esp32s2	1	ADC	ADC1_CH0	RTC_GPIO1							
+esp32s2	2	ADC	ADC1_CH1	RTC_GPIO2							
+esp32s2	3	ADC	ADC1_CH2	RTC_GPIO3							
+esp32s2	4	ADC	ADC1_CH3	RTC_GPIO4							
+esp32s2	5	ADC	ADC1_CH4	RTC_GPIO5							
+esp32s2	6	ADC	ADC1_CH5	RTC_GPIO6							
+esp32s2	7	ADC	ADC1_CH6	RTC_GPIO7							
+esp32s2	8	ADC	ADC1_CH7	RTC_GPIO8							
+esp32s2	9	ADC	ADC1_CH8	RTC_GPIO9							
+esp32s2	10	ADC	ADC1_CH9	RTC_GPIO10							
+esp32s2	11	ADC	ADC2_CH0	RTC_GPIO11							
+esp32s2	12	ADC	ADC2_CH1	RTC_GPIO12							
+esp32s2	13	ADC	ADC2_CH2	RTC_GPIO13							
+esp32s2	14	ADC	ADC2_CH3	RTC_GPIO14							
+esp32s2	15	ADC	ADC2_CH4	RTC_GPIO15							
+esp32s2	16	ADC	ADC2_CH5	RTC_GPIO16							
+esp32s2	17	ADC	ADC2_CH6, DAC0	RTC_GPIO17							
+esp32s2	18	ADC	ADC2_CH7, DAC1	RTC_GPIO18							
+esp32s2	19	USB ADC	ADC2_CH8	RTC_GPIO19			USB_D-				
+esp32s2	20	USB ADC	ADC2_CH9	RTC_GPIO20			USB_D+				
+esp32s2	21			RTC_GPIO21							
+esp32s2	26	FLASH/PSRAM			SPI0/1						
+esp32s2	27	FLASH/PSRAM			SPI0/1						
+esp32s2	28	FLASH/PSRAM			SPI0/1						
+esp32s2	29	FLASH/PSRAM			SPI0/1						
+esp32s2	30	FLASH/PSRAM			SPI0/1						
+esp32s2	31	FLASH/PSRAM			SPI0/1						
+esp32s2	32	FLASH/PSRAM			SPI0/1						
+esp32s2	33										
+esp32s2	34										
+esp32s2	35										
+esp32s2	36										
+esp32s2	37										
+esp32s2	38										
+esp32s2	39	JTAG			JTAG						
+esp32s2	40	JTAG			JTAG						
+esp32s2	41	JTAG			JTAG						
+esp32s2	42	JTAG			JTAG						
+esp32s2	43	UART0				U0TXD					
+esp32s2	44	UART0				U0RXD					
+esp32s2	45	STRAP						VDD_SPI voltage	pull-down	high	2026-11-22
+esp32s2	46	STRAP INPUT-ONLY			GPI			Boot mode / ROM log	pull-down	high	2026-11-22
+esp32s3	0	STRAP		RTC_GPIO0				Boot mode	pull-up	high	2026-11-22
+esp32s3	1	ADC	ADC1_CH0	RTC_GPIO1							
+esp32s3	2	ADC	ADC1_CH1	RTC_GPIO2							
+esp32s3	3	STRAP ADC	ADC1_CH2	RTC_GPIO3				JTAG signal source	floating	high	2026-11-22
+esp32s3	4	ADC	ADC1_CH3	RTC_GPIO4							
+esp32s3	5	ADC	ADC1_CH4	RTC_GPIO5							
+esp32s3	6	ADC	ADC1_CH5	RTC_GPIO6							
+esp32s3	7	ADC	ADC1_CH6	RTC_GPIO7							
+esp32s3	8	ADC	ADC1_CH7	RTC_GPIO8							
+esp32s3	9	ADC	ADC1_CH8	RTC_GPIO9							
+esp32s3	10	ADC	ADC1_CH9	RTC_GPIO10							
+esp32s3	11	ADC	ADC2_CH0	RTC_GPIO11							
+esp32s3	12	ADC	ADC2_CH1	RTC_GPIO12							
+esp32s3	13	ADC	ADC2_CH2	RTC_GPIO13							
+esp32s3	14	ADC	ADC2_CH3	RTC_GPIO14							
+esp32s3	15	ADC	ADC2_CH4	RTC_GPIO15							
+esp32s3	16	ADC	ADC2_CH5	RTC_GPIO16							
+esp32s3	17	ADC	ADC2_CH6	RTC_GPIO17							
+esp32s3	18	ADC	ADC2_CH7	RTC_GPIO18							
+esp32s3	19	USB-JTAG ADC	ADC2_CH8	RTC_GPIO19	USB-JTAG		USB_D-				
+esp32s3	20	USB-JTAG ADC	ADC2_CH9	RTC_GPIO20	USB-JTAG		USB_D+				
+esp32s3	21			RTC_GPIO21							
+esp32s3	26	FLASH/PSRAM			SPI0/1						
+esp32s3	27	FLASH/PSRAM			SPI0/1						
+esp32s3	28	FLASH/PSRAM			SPI0/1						
+esp32s3	29	FLASH/PSRAM			SPI0/1						
+esp32s3	30	FLASH/PSRAM			SPI0/1						
+esp32s3	31	FLASH/PSRAM			SPI0/1						
+esp32s3	32	FLASH/PSRAM			SPI0/1						
+esp32s3	33	FLASH/PSRAM			SPI0/1						
+esp32s3	34	FLASH/PSRAM			SPI0/1						
+esp32s3	35	FLASH/PSRAM			SPI0/1						
+esp32s3	36	FLASH/PSRAM			SPI0/1						
+esp32s3	37	FLASH/PSRAM			SPI0/1						
+esp32s3	38										
+esp32s3	39										
+esp32s3	40										
+esp32s3	41										
+esp32s3	42										
+esp32s3	43	UART0				U0TXD					
+esp32s3	44	UART0				U0RXD					
+esp32s3	45	STRAP						VDD_SPI voltage	pull-down	high	2026-11-22
+esp32s3	46	STRAP						Boot mode / ROM log	pull-down	high	2026-11-22
+esp32s3	47										
+esp32s3	48										
+esp32c2	0	ADC	ADC1_CH0		RTC						
+esp32c2	1	ADC	ADC1_CH1		RTC						
+esp32c2	2	ADC	ADC1_CH2		RTC						
+esp32c2	3	ADC	ADC1_CH3		RTC						
+esp32c2	4	ADC	ADC1_CH4		RTC						
+esp32c2	5				RTC						
+esp32c2	6										
+esp32c2	7										
+esp32c2	8	STRAP						Boot mode / ROM log	floating	high	2026-11-22
+esp32c2	9	STRAP						Boot mode	pull-up	high	2026-11-22
+esp32c2	10										
+esp32c2	11										
+esp32c2	12	FLASH/PSRAM			SPI0/1						
+esp32c2	13	FLASH/PSRAM			SPI0/1						
+esp32c2	14	FLASH/PSRAM			SPI0/1						
+esp32c2	15	FLASH/PSRAM			SPI0/1						
+esp32c2	16	FLASH/PSRAM			SPI0/1						
+esp32c2	17	FLASH/PSRAM			SPI0/1						
+esp32c2	18										
+esp32c2	19	UART0				U0RXD					
+esp32c2	20	UART0				U0TXD					
+esp32c3	0	ADC	ADC1_CH0		RTC						
+esp32c3	1	ADC	ADC1_CH1		RTC						
+esp32c3	2	STRAP ADC	ADC1_CH2		RTC			Boot mode (nominal)	floating	high	2026-11-22
+esp32c3	3	ADC	ADC1_CH3		RTC						
+esp32c3	4	ADC	ADC1_CH4		RTC						
+esp32c3	5	ADC	ADC2_CH0		RTC						
+esp32c3	6										
+esp32c3	7										
+esp32c3	8	STRAP						Boot mode / ROM log	floating	high	2026-11-22
+esp32c3	9	STRAP						Boot mode	pull-up	high	2026-11-22
+esp32c3	10										
+esp32c3	11										
+esp32c3	12	FLASH/PSRAM			SPI0/1						
+esp32c3	13	FLASH/PSRAM			SPI0/1						
+esp32c3	14	FLASH/PSRAM			SPI0/1						
+esp32c3	15	FLASH/PSRAM			SPI0/1						
+esp32c3	16	FLASH/PSRAM			SPI0/1						
+esp32c3	17	FLASH/PSRAM			SPI0/1						
+esp32c3	18	USB-JTAG			USB-JTAG		USB_D-				
+esp32c3	19	USB-JTAG			USB-JTAG		USB_D+				
+esp32c3	20	UART0				U0RXD					
+esp32c3	21	UART0				U0TXD					
+esp32c5	0			LP_GPIO0							
+esp32c5	1	ADC	ADC1_CH0	LP_GPIO1							
+esp32c5	2	STRAP ADC	ADC1_CH1	LP_GPIO2				Strapping (MTMS; function not described)	floating	high	2026-11-22
+esp32c5	3	STRAP ADC	ADC1_CH2	LP_GPIO3				SDIO slave timing (MTDI)	floating	high	2026-11-22
+esp32c5	4	ADC	ADC1_CH3	LP_GPIO4							
+esp32c5	5	ADC	ADC1_CH4	LP_GPIO5							
+esp32c5	6	ADC	ADC1_CH5	LP_GPIO6							
+esp32c5	7	STRAP						JTAG signal source	floating	high	2026-11-22
+esp32c5	8										
+esp32c5	9										
+esp32c5	10										
+esp32c5	11	UART0				U0TXD					
+esp32c5	12	UART0				U0RXD					
+esp32c5	13	USB-JTAG			USB-JTAG		USB_D-				
+esp32c5	14	USB-JTAG			USB-JTAG		USB_D+				
+esp32c5	15										
+esp32c5	16	FLASH/PSRAM			SPI0/1						
+esp32c5	17	FLASH/PSRAM			SPI0/1						
+esp32c5	18	FLASH/PSRAM			SPI0/1						
+esp32c5	19	FLASH/PSRAM			SPI0/1						
+esp32c5	20	FLASH/PSRAM			SPI0/1						
+esp32c5	21	FLASH/PSRAM			SPI0/1						
+esp32c5	22	FLASH/PSRAM			SPI0/1						
+esp32c5	23										
+esp32c5	24										
+esp32c5	25	STRAP						SDIO slave timing	floating	high	2026-11-22
+esp32c5	26	STRAP						Boot mode	floating	high	2026-11-22
+esp32c5	27	STRAP						Boot mode / ROM log	pull-up	high	2026-11-22
+esp32c5	28	STRAP						Boot mode	pull-up	high	2026-11-22
+esp32c6	0	ADC	ADC1_CH0	LP_GPIO0							
+esp32c6	1	ADC	ADC1_CH1	LP_GPIO1							
+esp32c6	2	ADC	ADC1_CH2	LP_GPIO2							
+esp32c6	3	ADC	ADC1_CH3	LP_GPIO3							
+esp32c6	4	STRAP ADC	ADC1_CH4	LP_GPIO4				SDIO slave timing (MTMS)	floating	high	2026-11-22
+esp32c6	5	STRAP ADC	ADC1_CH5	LP_GPIO5				SDIO slave timing (MTDI)	floating	high	2026-11-22
+esp32c6	6	ADC	ADC1_CH6	LP_GPIO6							
+esp32c6	7			LP_GPIO7							
+esp32c6	8	STRAP						Boot mode / ROM log	floating	high	2026-11-22
+esp32c6	9	STRAP						Boot mode	pull-up	high	2026-11-22
+esp32c6	10										
+esp32c6	11										
+esp32c6	12	USB-JTAG			USB-JTAG		USB_D-				
+esp32c6	13	USB-JTAG			USB-JTAG		USB_D+				
+esp32c6	14										
+esp32c6	15	STRAP						JTAG signal source	floating	high	2026-11-22
+esp32c6	16	UART0				U0TXD					
+esp32c6	17	UART0				U0RXD					
+esp32c6	18										
+esp32c6	19										
+esp32c6	20										
+esp32c6	21										
+esp32c6	22										
+esp32c6	23										
+esp32c6	24	FLASH/PSRAM			SPI0/1						
+esp32c6	25	FLASH/PSRAM			SPI0/1						
+esp32c6	26	FLASH/PSRAM			SPI0/1						
+esp32c6	27	FLASH/PSRAM			SPI0/1						
+esp32c6	28	FLASH/PSRAM			SPI0/1						
+esp32c6	29	FLASH/PSRAM			SPI0/1						
+esp32c6	30	FLASH/PSRAM			SPI0/1						
+esp32c61	0			LP_GPIO0							
+esp32c61	1	ADC	ADC1_CH0	LP_GPIO1							
+esp32c61	2			LP_GPIO2							
+esp32c61	3	STRAP ADC	ADC1_CH1	LP_GPIO3				SDIO slave timing (MTMS)	floating	high	2026-11-22
+esp32c61	4	STRAP ADC	ADC1_CH2	LP_GPIO4				SDIO slave timing (MTDI)	floating	high	2026-11-22
+esp32c61	5	ADC	ADC1_CH3	LP_GPIO5							
+esp32c61	6			LP_GPIO6							
+esp32c61	7	STRAP						JTAG signal source	floating	high	2026-11-22
+esp32c61	8	STRAP						Boot mode / ROM log	floating	high	2026-11-22
+esp32c61	9	STRAP						Boot mode	pull-up	high	2026-11-22
+esp32c61	10	UART0				U0RXD					
+esp32c61	11	UART0				U0TXD					
+esp32c61	12	USB-JTAG			USB-JTAG		USB_D-				
+esp32c61	13	USB-JTAG			USB-JTAG		USB_D+				
+esp32c61	14	FLASH/PSRAM			SPI0/1						
+esp32c61	15	FLASH/PSRAM			SPI0/1						
+esp32c61	16	FLASH/PSRAM			SPI0/1						
+esp32c61	17	FLASH/PSRAM			SPI0/1						
+esp32c61	18										
+esp32c61	19	FLASH/PSRAM			SPI0/1						
+esp32c61	20	FLASH/PSRAM			SPI0/1						
+esp32c61	21	FLASH/PSRAM			SPI0/1						
+esp32c61	22										
+esp32c61	23										
+esp32c61	24										
+esp32c61	25										
+esp32c61	26										
+esp32c61	27										
+esp32c61	28										
+esp32c61	29										
+esp32h2	0										
+esp32h2	1	ADC	ADC1_CH0								
+esp32h2	2	ADC	ADC1_CH1								
+esp32h2	3	ADC	ADC1_CH2								
+esp32h2	4	ADC	ADC1_CH3								
+esp32h2	5	ADC	ADC1_CH4								
+esp32h2	6										
+esp32h2	7				RTC						
+esp32h2	8	STRAP			RTC			Boot mode / ROM log	floating	high	2026-11-22
+esp32h2	9	STRAP			RTC			Boot mode	pull-up	high	2026-11-22
+esp32h2	10		ANA_CMPR_CH0 reference voltage		RTC						
+esp32h2	11		ANA_CMPR_CH0 input (non-inverting)		RTC						
+esp32h2	12				RTC						
+esp32h2	13				RTC						
+esp32h2	14				RTC						
+esp32h2	15	FLASH/PSRAM			SPI0/1						
+esp32h2	16	FLASH/PSRAM			SPI0/1						
+esp32h2	17	FLASH/PSRAM			SPI0/1						
+esp32h2	18	FLASH/PSRAM			SPI0/1						
+esp32h2	19	FLASH/PSRAM			SPI0/1						
+esp32h2	20	FLASH/PSRAM			SPI0/1						
+esp32h2	21	FLASH/PSRAM			SPI0/1						
+esp32h2	22										
+esp32h2	23	UART0				U0RXD					
+esp32h2	24	UART0				U0TXD					
+esp32h2	25	STRAP						JTAG signal source	floating	high	2026-11-22
+esp32h2	26	USB-JTAG			USB-JTAG		USB_D-				
+esp32h2	27	USB-JTAG			USB-JTAG		USB_D+				
+esp32h21	0										
+esp32h21	1	ADC	ADC1_CH0								
+esp32h21	2	ADC	ADC1_CH1								
+esp32h21	3	ADC	ADC1_CH2								
+esp32h21	4	ADC	ADC1_CH3								
+esp32h21	5	ADC	ADC1_CH4	LP_GPIO0							
+esp32h21	6			LP_GPIO1							
+esp32h21	7			LP_GPIO2							
+esp32h21	8			LP_GPIO3							
+esp32h21	9			LP_GPIO4							
+esp32h21	10			LP_GPIO5							
+esp32h21	11			LP_GPIO6							
+esp32h21	12										
+esp32h21	13	STRAP						Boot mode		low	
+esp32h21	14	STRAP						Boot mode	pull-up	low	
+esp32h21	15	UART0				U0RXD					
+esp32h21	16	UART0				U0TXD					
+esp32h21	17	USB-JTAG			USB-JTAG		USB_D-				
+esp32h21	18	USB-JTAG			USB-JTAG		USB_D+				
+esp32h21	19	FLASH/PSRAM			SPI0/1						
+esp32h21	20	FLASH/PSRAM			SPI0/1						
+esp32h21	21	FLASH/PSRAM			SPI0/1						
+esp32h21	22	FLASH/PSRAM			SPI0/1						
+esp32h21	23	FLASH/PSRAM			SPI0/1						
+esp32h21	24	FLASH/PSRAM			SPI0/1						
+esp32h21	25	FLASH/PSRAM			SPI0/1						
+esp32h4	0			LP_GPIO0							
+esp32h4	1			LP_GPIO1							
+esp32h4	2			LP_GPIO2							
+esp32h4	3			LP_GPIO3							
+esp32h4	4			LP_GPIO4							
+esp32h4	5			LP_GPIO5							
+esp32h4	6	FLASH/PSRAM			SPI0/1						
+esp32h4	7	FLASH/PSRAM			SPI0/1						
+esp32h4	8	FLASH/PSRAM			SPI0/1						
+esp32h4	9	FLASH/PSRAM			SPI0/1						
+esp32h4	10	FLASH/PSRAM			SPI0/1						
+esp32h4	11	FLASH/PSRAM			SPI0/1						
+esp32h4	12	FLASH/PSRAM			SPI0/1						
+esp32h4	13	STRAP USB-JTAG			USB-JTAG		USB_D- (USB-Serial-JTAG)	Boot mode		low	
+esp32h4	14	STRAP USB-JTAG			USB-JTAG		USB_D+ (USB-Serial-JTAG)	Boot mode	pull-up	low	
+esp32h4	15										
+esp32h4	16										
+esp32h4	17										
+esp32h4	18										
+esp32h4	19										
+esp32h4	20										
+esp32h4	21	USB					USB_D- (USB-OTG)				
+esp32h4	22	USB					USB_D+ (USB-OTG)				
+esp32h4	23	UART0				U0RXD					
+esp32h4	24	UART0				U0TXD					
+esp32h4	25										
+esp32h4	26										
+esp32h4	27										
+esp32h4	28	ADC	ADC1_CH0								
+esp32h4	29	ADC	ADC1_CH1								
+esp32h4	30	ADC	ADC1_CH2								
+esp32h4	31	ADC	ADC1_CH3								
+esp32h4	32	ADC	ADC1_CH4								
+esp32h4	33										
+esp32h4	34										
+esp32h4	35										
+esp32h4	36										
+esp32h4	37										
+esp32h4	38										
+esp32h4	39										
+esp32p4	0			LP_GPIO0							
+esp32p4	1			LP_GPIO1							
+esp32p4	2		TOUCH0	LP_GPIO2							
+esp32p4	3		TOUCH1	LP_GPIO3							
+esp32p4	4		TOUCH2	LP_GPIO4							
+esp32p4	5		TOUCH3	LP_GPIO5							
+esp32p4	6		TOUCH4	LP_GPIO6							
+esp32p4	7		TOUCH5	LP_GPIO7							
+esp32p4	8		TOUCH6	LP_GPIO8							
+esp32p4	9		TOUCH7	LP_GPIO9							
+esp32p4	10		TOUCH8	LP_GPIO10							
+esp32p4	11		TOUCH9	LP_GPIO11							
+esp32p4	12		TOUCH10	LP_GPIO12							
+esp32p4	13		TOUCH11	LP_GPIO13							
+esp32p4	14		TOUCH12	LP_GPIO14							
+esp32p4	15		TOUCH13	LP_GPIO15							
+esp32p4	16	ADC	ADC1_CH0								
+esp32p4	17	ADC	ADC1_CH1								
+esp32p4	18	ADC	ADC1_CH2								
+esp32p4	19	ADC	ADC1_CH3								
+esp32p4	20	ADC	ADC1_CH4								
+esp32p4	21	ADC	ADC1_CH5								
+esp32p4	22	ADC	ADC1_CH6								
+esp32p4	23	ADC	ADC1_CH7								
+esp32p4	24	USB-JTAG					USB_D- (USB-Serial-JTAG)				
+esp32p4	25	USB-JTAG					USB_D+ (USB-Serial-JTAG)				
+esp32p4	26	USB					USB_D- (USB-OTG)				
+esp32p4	27	USB					USB_D+ (USB-OTG)				
+esp32p4	28										
+esp32p4	29										
+esp32p4	30										
+esp32p4	31										
+esp32p4	32										
+esp32p4	33										
+esp32p4	34	STRAP						JTAG signal source	floating	medium	2026-11-22
+esp32p4	35	STRAP						Boot mode	pull-up	medium	2026-11-22
+esp32p4	36	STRAP						Boot mode / ROM log	floating	medium	2026-11-22
+esp32p4	37	STRAP UART0				U0TXD		Boot mode (details in TRM)	floating	medium	2026-11-22
+esp32p4	38	STRAP UART0				U0RXD		Boot mode (details in TRM)	floating	medium	2026-11-22
+esp32p4	39										
+esp32p4	40										
+esp32p4	41										
+esp32p4	42										
+esp32p4	43										
+esp32p4	44										
+esp32p4	45										
+esp32p4	46										
+esp32p4	47										
+esp32p4	48										
+esp32p4	49	ADC	ADC2_CH0								
+esp32p4	50	ADC	ADC2_CH1								
+esp32p4	51	ADC	ADC2_CH2, ANA_CMPR_CH0 reference voltage								
+esp32p4	52	ADC	ADC2_CH3, ANA_CMPR_CH0 input (non-inverting)								
+esp32p4	53	ADC	ADC2_CH4, ANA_CMPR_CH1 reference voltage								
+esp32p4	54	ADC	ADC2_CH5, ANA_CMPR_CH1 input (non-inverting)								
+esp32s31	0			LP_GPIO0							
+esp32s31	1			LP_GPIO1							
+esp32s31	2			LP_GPIO2							
+esp32s31	3			LP_GPIO3							
+esp32s31	4		DAC0	LP_GPIO4							
+esp32s31	5		DAC1	LP_GPIO5							
+esp32s31	6		TOUCH0	LP_GPIO6							
+esp32s31	7		TOUCH1	LP_GPIO7							
+esp32s31	8		TOUCH2								
+esp32s31	9		TOUCH3								
+esp32s31	10		TOUCH4								
+esp32s31	11		TOUCH5								
+esp32s31	12		TOUCH6								
+esp32s31	13		TOUCH7								
+esp32s31	14		TOUCH8								
+esp32s31	15		TOUCH9								
+esp32s31	16		TOUCH10								
+esp32s31	17		TOUCH11								
+esp32s31	18		TOUCH12								
+esp32s31	19		TOUCH13								
+esp32s31	20										
+esp32s31	21										
+esp32s31	22										
+esp32s31	23										
+esp32s31	24										
+esp32s31	25										
+esp32s31	26	FLASH/PSRAM			SPI0/1						
+esp32s31	27	FLASH/PSRAM			SPI0/1						
+esp32s31	28	FLASH/PSRAM			SPI0/1						
+esp32s31	30	FLASH/PSRAM			SPI0/1						
+esp32s31	31	FLASH/PSRAM			SPI0/1						
+esp32s31	32	FLASH/PSRAM			SPI0/1						
+esp32s31	33	USB					USB_D-				
+esp32s31	34	USB					USB_D+				
+esp32s31	35										
+esp32s31	36	STRAP						VDD_SPI voltage	floating	medium	2026-11-22
+esp32s31	37	STRAP						JTAG signal source	floating	medium	2026-11-22
+esp32s31	38										
+esp32s31	39										
+esp32s31	40										
+esp32s31	42	ADC	ADC1_CH0_N								
+esp32s31	43	ADC	ADC1_CH0_P								
+esp32s31	44	ADC	ADC1_CH1_N								
+esp32s31	45	ADC	ADC1_CH1_P								
+esp32s31	46	ADC	ADC1_CH2_N								
+esp32s31	47	ADC	ADC1_CH2_P								
+esp32s31	48	ADC	ADC1_CH3_N								
+esp32s31	49	ADC	ADC1_CH3_P								
+esp32s31	50	ADC	ADC2_CH0_N								
+esp32s31	51	ADC	ADC2_CH0_P								
+esp32s31	52	ADC	ADC2_CH1_N								
+esp32s31	53	ADC	ADC2_CH1_P								
+esp32s31	54	ADC	ADC2_CH2_N								
+esp32s31	55	ADC	ADC2_CH2_P								
+esp32s31	56	ADC	ADC2_CH3_N								
+esp32s31	57	ADC	ADC2_CH3_P								
+esp32s31	58	UART0			UART0	U0TXD					
+esp32s31	59	UART0			UART0	U0RXD					
+esp32s31	60	STRAP						Boot mode / ROM log	pull-up	medium	2026-11-22
+esp32s31	61	STRAP						Boot mode	pull-up	medium	2026-11-22
