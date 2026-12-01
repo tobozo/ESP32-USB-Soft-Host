@@ -34,7 +34,7 @@
 
 
 // uncomment this to test dedic_gpio
-#define USE_DEDIC_GPIO
+// #define USE_DEDIC_GPIO
 
 #if defined USE_DEDIC_GPIO
   #if __has_include("driver/dedic_gpio.h") && __has_include("hal/dedic_gpio_cpu_ll.h")
