@@ -72,8 +72,16 @@ Known working HID devices:
 - USB Keyboards: any, but consider powering externally it has backlights and/or other gadgets
 - USB Joypads:
   - Quimat SNES PC Retro Gaming Controller
+<img width="256" height="247" alt="image" src="https://github.com/user-attachments/assets/c04952e9-ec8c-466a-a8e5-e07649768a0b" />
+
   - Retrolink USB Classic Super NES Style Controller
+<img width="256" alt="image" src="https://github.com/user-attachments/assets/e1699de8-600a-47b3-b408-72d63501a4b2" />
+
   - USB Game Controller (NES Style, unknown brand)
+<img width="256" alt="image" src="https://github.com/user-attachments/assets/90966df3-74a1-43a4-a817-ac9c154dc762" />
+
+ 
+    
 - USB Mice:
 
 | Status    | Brand         | Model Name       |  idVendor  |   idProduct | Init  | Events |              Comments                  |
