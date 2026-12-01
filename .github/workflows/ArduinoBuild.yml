@@ -32,7 +32,7 @@ jobs:
 
           - arduino-boards-fqbn: esp32:esp32:m5stack_cores3
             board-name: m5cores3
-            equired-libraries: M5Unified
+            required-libraries: M5Unified
 
           - arduino-boards-fqbn: esp32:esp32:esp32c3
             board-name: esp32c3
