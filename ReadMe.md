@@ -4,8 +4,15 @@
 What is it?
 -----------
 
-ESP32 USB Soft Host is an Arduino wrapper for [Dmitry Samsonov (@sdima1357)](https://github.com/sdima1357)'s [esp32_usb_soft_host](https://github.com/sdima1357/esp32_usb_soft_host).
+Most ESP32 chips with USB-OTG support (ESP32-S2, S3, S31 and P4) can act as a USB host to drive peripherals like keyboards, mice, flash drives, USB cameras, audio devices, serial adapters, and 4G modems.
 
+However classic ESP32 and chips without native USB-OTG lack built-in USB host hardware.
+
+ESP32-USB-Soft-Host doesn't fill this gap, but will be able to use one cpu core to emulate a USB-LS host with up to 4 HID devices.
+
+This brings a USB Host to classic ESP32 chips, but also to ESP32 chips with USB-OTG, which can then act simultaneously as USB Host and USB Device (keylogger, wink, wink), see the [compatibility matrix](#Hardware support).
+
+ESP32-USB-Soft-Host library is based on [Dmitry Samsonov (@sdima1357)](https://github.com/sdima1357)'s [esp32_usb_soft_host](https://github.com/sdima1357/esp32_usb_soft_host).
 
 
 Compatibility
@@ -49,6 +56,14 @@ Limitations
 As of v0.2.0, only gptimers are used, and the library will error if the esp-idf version (5.5+) doesn't support it.
 
 Use ESP32-UBS-Soft-Host [v0.1.5](https://github.com/tobozo/ESP32-USB-Soft-Host/releases/tag/v0.1.5) if your esp-idf version is < 5.5.
+
+
+Known Bugs(help needed)
+----------
+
+- Device detection fails silently with esp-idf v6 / arduino-core v4.x, cause unknown
+- ESP32-P4: direct gpio glitches due to bus crossing different clock domains, and dedic_gpio* "fix" is still a tech debt
+
 
 =======
 
