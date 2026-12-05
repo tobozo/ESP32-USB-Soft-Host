@@ -36,7 +36,7 @@
 // uncomment this to test dedic_gpio
 // #define USE_DEDIC_GPIO
 
-#if defined USE_DEDIC_GPIO
+#if defined USE_DEDIC_GPIO && defined CONFIG_SOC_DEDICATED_GPIO_SUPPORTED
   #if __has_include("driver/dedic_gpio.h") && __has_include("hal/dedic_gpio_cpu_ll.h")
     #include "driver/dedic_gpio.h"
     #include "hal/dedic_gpio_cpu_ll.h"
@@ -103,23 +103,28 @@ void usbSetFlags( int _usb_num, uint8_t flags );
 // void setCPUDelay( uint8_t ticks );
 // int64_t get_system_time_us();
 
+typedef struct {
+  union {
+    struct {
+      int dp;
+      int dm;
+    };
+    int pins[2];
+  };
+} usb_port_pins_config_t;
+
+
 // pins configuration
 typedef struct {
   union {
     struct {
-      int dp0;
-      int dm0;
-
-      int dp1;
-      int dm1;
-
-      int dp2;
-      int dm2;
-
-      int dp3;
-      int dm3;
+      usb_port_pins_config_t port0;
+      usb_port_pins_config_t port1;
+      usb_port_pins_config_t port2;
+      usb_port_pins_config_t port3;
     };
     int pins[8];
+    usb_port_pins_config_t ports[4];
   };
 } usb_pins_config_t;
 

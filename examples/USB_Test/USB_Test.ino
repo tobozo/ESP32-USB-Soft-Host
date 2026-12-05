@@ -29,8 +29,8 @@
 #elif defined ARDUINO_M5STACK_Core2
   // [OK] 33/32 are the GROVE port pins for I2C, but there are other devices interferring on the bus
   #define PROFILE_NAME "M5Stack Core2"
-  #define DP_P0  33  // always enabled
-  #define DM_P0  32  // always enabled
+  #define DP_P0  33  // always enabled NOTE: pin >= 32
+  #define DM_P0  32  // always enabled NOTE: pin >= 32
   #define DP_P1  -1
   #define DM_P1  -1
   #define DP_P2  -1
@@ -86,10 +86,10 @@
 #elif defined ARDUINO_M5STACK_TAB5 // WARNING: Tab5 not working yet, needs dedic_gpio* to be fixed
   #include <M5Unified.h> // Tab5 need some registers poked to power the PortA
   #define PROFILE_NAME "M5Tab5 / ESP32 P4"
-  #define DP_P0   -1//53 // porta
-  #define DM_P0   -1//54 // porta // NOTE: port 54 has no IO_MUX_GPIO on ESP32P4 !!
-  #define DP_P1    4//-1//47 // M-Bus (free)
-  #define DM_P1    2//-1//48 // M-Bus (free)
+  #define DP_P0   -1//53 // porta NOTE: pin >= 32
+  #define DM_P0   -1//54 // porta NOTE: pin 54 has no IO_MUX_GPIO on ESP32P4, dedic_gpio* may be the only way
+  #define DP_P1    4//-1//47 // M-Bus (free) NOTE: pin >= 32
+  #define DM_P1    2//-1//48 // M-Bus (free) NOTE: pin >= 32
   #define DP_P2   -1//17 // M-Bus (free)
   #define DM_P2   -1//16 // M-Bus (PC_IN)
   #define DP_P3   -1//19 // M-Bus (MOSI)
@@ -99,10 +99,10 @@
   #define PROFILE_NAME "M5Stack CoreS3 (PORTB)"
   #define DP_P0   9 // portb
   #define DM_P0   8 // portb
-  #define DP_P1  -1 // 1 // porta
-  #define DM_P1  -1 // 2 // porta
-  #define DP_P2  -1 // 18 // portc
-  #define DM_P2  -1 // 17 // portc
+  #define DP_P1   1 // porta
+  #define DM_P1   2 // porta
+  #define DP_P2   18 // portc
+  #define DM_P2   17 // portc
   #define DP_P3  -1
   #define DM_P3  -1
 #else // defined CONFIG_IDF_TARGET_ESP32
@@ -116,6 +116,8 @@
   #define DM_P2  19 // -1 to disable
   #define DP_P3  13 // -1 to disable
   #define DM_P3  15 // -1 to disable
+  // #define DP_P3  33 // NOTE: pin >= 32
+  // #define DM_P3  32 // NOTE: pin >= 32
 #endif
 
 

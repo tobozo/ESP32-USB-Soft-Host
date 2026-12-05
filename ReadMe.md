@@ -26,7 +26,7 @@ This project requires Espressif [esp32](https://github.com/espressif/arduino-esp
 USB Low Speed is slow
 ---------------------
 
-ESP32 USB-LS Soft host (:warning: LS=low speed) is a pure software implementation of USB host thru general IO pins.
+ESP32 USB-LS Soft host (:warning: LS=low speed) is a pure software implementation of USB host through general IO pins.
 
 Although this has been tested on single core MCUs, it is strongly recommended to pick an ESP32 model with two cores.
 
@@ -41,13 +41,13 @@ A callback can be attached both for detection and events.
 Hardware support
 ----------------
 
-| Microcontroller | Compatibility   | Comments
-|-----------------|-----------------|----------
-| **ESP32**       | Works           | Tested on ESP32-Wroom/Wrover and works fine as long as the pins aren't shared (beware of the psram pins!). |
-| **ESP32-S2**    | Partial support | Single core, works as long as it's the only task. |
-| **ESP32-S3**    | Works           | Tested on [M5CoreS3](https://docs.m5stack.com/en/core/CoreS3) (PortB) and [Adafruit ESP32-S3 TFT Feather](https://learn.adafruit.com/adafruit-esp32-s3-tft-feather). |
-| **ESP32-C3**    | Unknown         | Single core. Untested. |
-| **ESP32-P4**    | Unstable        | Tested on M5Stack Tab5 PortA, works erratically, needs improvement. |
+| Microcontroller | Compatibility   | idf v5   | idf v6   | Comments
+|-----------------|-----------------|----------|----------|----------
+| **ESP32**       | Works           |   ok     |   ok     | Tested on ESP32-Wroom/Wrover and works fine as long as the pins aren't shared (beware of the psram pins!). |
+| **ESP32-S3**    | Works           |   ok     | Fail     | Tested on [M5CoreS3](https://docs.m5stack.com/en/core/CoreS3) (PortB) and [Adafruit ESP32-S3 TFT Feather](https://learn.adafruit.com/adafruit-esp32-s3-tft-feather). |
+| **ESP32-S2**    | Partial support |   ok     | Untested | Single core, works as long as it's the only task. |
+| **ESP32-C3**    | Partial support |   ok     | Untested | Single core. Untested. |
+| **ESP32-P4**    | In development  | Unstable | Fail     | Tested on M5Stack Tab5 PortA, works erratically, needs improvement. |
 
 
 Limitations

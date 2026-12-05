@@ -14,12 +14,17 @@
 static xQueueHandle hid_msg_queue = NULL;
 
 
+
+volatile uint32_t isr_ticks = 0; // alarm debug: this should be updated a ~1KHz = +1000 every second
+
 static bool ush_timer_on_alarm_cb(gptimer_handle_t timer, const gptimer_alarm_event_data_t *edata, void *ushptr)
 {
   //// stop the timer when the alarm occurs
   // gptimer_stop(timer);
 
   usb_host_loop();
+
+  isr_ticks = isr_ticks + 1;
 
   //// set counter & re-arm alarm
   // gptimer_set_raw_count(timer, edata->alarm_value);
@@ -93,8 +98,9 @@ int USB_SOFT_HOST::timerInit()
   uint32_t resolution_hz;
   uint32_t timer_resolution_hz = 1000000; // 1MHz
   uint64_t alarm_interval = 1000; // 1ms
+  uint32_t timer_ticks = 0;
 
-  log_d("Timer resolution = %lu Hz", timer_resolution_hz);
+  log_d("Timer resolution  = %lu Hz", timer_resolution_hz);
   log_d("Timer alarm count = %llu ticks = 1ms", alarm_interval);
 
   gptimer_config_t timer_config = gptimer_config_t();
@@ -131,13 +137,20 @@ int USB_SOFT_HOST::timerInit()
   ESP_GOTO_ON_ERROR(gptimer_register_event_callbacks(gptimer, &cbs, this), err, TAG, "Failed to register timer callback");
   // Enable the timer
   ESP_GOTO_ON_ERROR(gptimer_enable(gptimer), err, TAG, "Failed to enable the timer");
+
+  // reset timer ticks counter for auto-test after timer starts
+  isr_ticks = 0;
   // Start the timer
   ESP_GOTO_ON_ERROR(gptimer_start(gptimer), err, TAG, "Failed to start the timer");
-
-  // Check the timer's resolution
-  gptimer_get_resolution(gptimer, &resolution_hz);
-  if( resolution_hz != timer_resolution_hz ) {
-    log_e("Timer setup screwed up: wanted=%lu Hz but got %lu Hz\n", timer_resolution_hz, resolution_hz);
+  esp_rom_delay_us(100000u); // delaying 100ms should fire the timer a hundred times
+  timer_ticks = isr_ticks; // expected value = 100
+  if( timer_ticks != 100 ) {
+    log_w("Timer fired %lu ticks in 100ms (expected: exactly 100 ticks)", timer_ticks);
+    // Check the timer's resolution
+    gptimer_get_resolution(gptimer, &resolution_hz);
+    if( resolution_hz != timer_resolution_hz ) {
+      log_e("Timer setup screwed up: wanted=%lu Hz but got %lu Hz\n", timer_resolution_hz, resolution_hz);
+    }
   }
 
   //inited = true;
@@ -154,15 +167,12 @@ bool USB_SOFT_HOST::preInit()
   if( inited ) return false;
 
   #if defined DEBUG_ALL
-
     log_d("Checking USB Delay");
-
     static portMUX_TYPE my_spinlock = portMUX_INITIALIZER_UNLOCKED;
-
     for(uint8_t i=0;i<0xff;i++)
     {
       auto cpuDelay = nops[i];
-      // using asm "memory" trick +lock to prevent the compiler from optimizing the benchmark
+      // using asm "memory" trick + lock to prevent the compiler from optimizing the benchmark
       portENTER_CRITICAL(&my_spinlock);
       asm volatile("" ::: "memory");
       auto start = esp_cpu_get_cycle_count();
@@ -171,7 +181,7 @@ bool USB_SOFT_HOST::preInit()
       asm volatile("" ::: "memory");
       portEXIT_CRITICAL(&my_spinlock);
       uint64_t elapsed = (end-start);
-      if(i%8==0)
+      //if(i%8==0)
         printf("Nop[%02x] ~= %llu cycles\n", i, elapsed);
     }
   #endif
