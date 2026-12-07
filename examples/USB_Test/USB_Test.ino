@@ -1,5 +1,4 @@
-#define DEBUG_ALL
-//#define FORCE_TEMPLATED_NOPS
+
 #include <ESP32-USB-Soft-Host.h>
 
 #if defined ARDUINO_LOLIN_S3 || defined ARDUINO_LOLIN_S3_PRO
@@ -120,10 +119,11 @@
   // #define DM_P3  32 // NOTE: pin >= 32
 #endif
 
-
 // static int8_t myListenUSBPort = -1;
 // uint16_t myIDVendor = 0x1c4f;
 // uint16_t myIDProduct = 0x0002;
+
+static bool device_detected = false;
 
 static void onDeviceDetect( uint8_t usbNum, void * dev )
 {
@@ -144,13 +144,14 @@ static void onDeviceDetect( uint8_t usbNum, void * dev )
   // if( device->iProduct == myIDProduct && device->iManufacturer == myIDVendor ) {
   //   myListenUSBPort = usbNum;
   // }
+  device_detected = true;
 }
 
 
 static void onData(uint8_t usbNum, uint8_t byte_depth, uint8_t* data, uint8_t data_len)
 {
   // if( myListenUSBPort != usbNum ) return;
-  printf("in: ");
+  printf("port %d in: ", usbNum);
   for(int k=0;k<data_len;k++) {
     printf("0x%02x ", data[k] );
   }
@@ -175,7 +176,7 @@ usb_pins_config_t USH_Pins_Config =
 
 void setup()
 {
-  //Serial.begin(115200);
+  Serial.begin(115200);
 
   #if __has_include(<M5Unified.h>)
     M5.begin();
@@ -196,13 +197,34 @@ void setup()
   USH.setTaskCore( xPortGetCoreID() );
   USH.setTaskPriority( 16 ); // NOTE: set higher priority value if device detection stutters
 
+  #if defined DEBUG_ALL
+    while( Serial.available() ) Serial.read(); // clear serial buffer
+  #endif
+
   if( ! USH.init( USH_Pins_Config, onDeviceDetect, onData ) )
     printf("USB Soft Host init Failed :(\n");
+
+
 }
 
 void loop()
 {
-  vTaskDelete(NULL);
+  #if defined DEBUG_ALL
+    static bool debug_ready = false;
+    if( debug_ready ) {
+      print_debug_states();
+      debug_ready = false;
+    }
+
+    if( Serial.available() && Serial.read() ) {
+      debug_ready = true;
+      while( Serial.available() ) Serial.read(); // clear serial buffer
+    }
+    vTaskDelay(100);
+  #else
+    vTaskDelete(NULL);
+  #endif
+
 }
 
 

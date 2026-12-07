@@ -32,15 +32,15 @@
 
 #include "esp32-hal-log.h"
 
-
-// uncomment this to test dedic_gpio
+// Uncomment this to test dedic_gpio
 // #define USE_DEDIC_GPIO
 
-#if defined USE_DEDIC_GPIO && defined CONFIG_SOC_DEDICATED_GPIO_SUPPORTED
-  #if __has_include("driver/dedic_gpio.h") && __has_include("hal/dedic_gpio_cpu_ll.h")
+#if defined USE_DEDIC_GPIO
+  #if defined CONFIG_SOC_DEDICATED_GPIO_SUPPORTED && __has_include("driver/dedic_gpio.h") && __has_include("hal/dedic_gpio_cpu_ll.h")
     #include "driver/dedic_gpio.h"
     #include "hal/dedic_gpio_cpu_ll.h"
   #else
+    #warning "USE_DEDIC_GPIO is set but not supported on this device, it will be disabled"
     #undef USE_DEDIC_GPIO
   #endif
 #endif
@@ -50,6 +50,11 @@
 #else
   #include "hal/cpu_hal.h"
   #include "hal/gpio_hal.h"
+#endif
+
+#if defined DEBUG_ALL
+  void print_debug_states();
+  extern int debug_buffer_full;
 #endif
 
 // Per-SOC pin informations to discriminate unusable (input-only) pins
@@ -129,6 +134,7 @@ typedef struct {
 } usb_pins_config_t;
 
 int usb_host_setup_pins(usb_pins_config_t pins_config);
+void usb_set_calibration_delay(uint8_t nops_idx);
 
 
 // Device Descriptor

@@ -39,7 +39,7 @@ static bool ush_timer_on_alarm_cb(gptimer_handle_t timer, const gptimer_alarm_ev
   // gptimer_start(timer);
 
   // Return whether a high-priority task was awakened during the above operations to notify the scheduler to switch tasks
-  return false;
+  return true;
 }
 
 
@@ -125,8 +125,8 @@ int USB_SOFT_HOST::timerInit()
     alarm_config.flags.auto_reload_on_alarm = true ; // enable auto-reload function
   };
 
-  constexpr const char* TAG = "USH Init";
-  // ESP_GOTO_ON_ERROR wants this declaration, but then the compiler whines about unusued variable, fuck that!
+  // ESP_GOTO_ON_ERROR wants those declarations, but then the compiler whines about unused variable when debug is off 🤡
+  [[maybe_unused]] constexpr const char* TAG = "USH Init";
   [[maybe_unused]] esp_err_t ret = ESP_OK;
 
   // Create a timer instance
@@ -226,7 +226,7 @@ void USB_SOFT_HOST::HIDTask(void *arg)
   // create queue
   hid_msg_queue = xQueueCreate( 10, sizeof(struct USBMessage) );
 
-  log_d("Setting up pins");
+  log_d("Setting up pins and calibration");
   int enabled_ports_count = usb_host_setup_pins( USHPtr->usb_pins_config );
   if( enabled_ports_count <= 0 ) {
     log_e("None of the provided pins are valid, leaving task");
@@ -237,7 +237,7 @@ void USB_SOFT_HOST::HIDTask(void *arg)
   USHPtr->inited = ( USHPtr->timerInit() == ESP_OK );
   // signal the main task that USHPtr->inited value is available to read
   USHPtr->timer_init_done = true;
-
+  // abandon ship if timer init failed
   if( ! USHPtr->inited ) {
     log_e("Timer init failed, leaving task");
     goto _exit_task;
