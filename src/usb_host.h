@@ -72,42 +72,19 @@
 void IRAM_ATTR ush_hid_loop();
 void IRAM_ATTR usb_host_loop();
 
-// callback setters
-typedef void (*onusbmesscb_t)( uint8_t src,uint8_t len,uint8_t *data );
-void ush_set_usb_mess_cb( onusbmesscb_t onUSBMessCb );
-typedef void (*printcb_t)( uint8_t usbNum, uint8_t byte_depth, uint8_t* data, uint8_t data_len );
-void ush_set_print_cb( printcb_t onDataCB );
-typedef void (*ondetectcb_t)( uint8_t usbNum, void *device );
-void ush_set_on_detect_cb( ondetectcb_t onDetectCB );
-typedef void (*ondisconnectcb_t)( uint8_t usbNum );
-void ush_set_on_disconnect_cb( ondisconnectcb_t onDisconnectCB );
-typedef void(*onledblinkcb_t)( int on_off );
-void ush_set_on_led_blink_cb( onledblinkcb_t cb );
-typedef void(*onconfigdesccb_t)( uint8_t ref, int cfgCount, void *lcfg, size_t len );
-void ush_set_on_configdesc_cb( onconfigdesccb_t cb );
-typedef void(*onifacedesccb_t)(uint8_t ref, int cfgCount, int sIntfCount, void* sIntf, size_t len);
-void ush_set_on_ifacedesc_cb( onifacedesccb_t cb );
-typedef void(*onhiddevdesccb_t)(uint8_t ref, int cfgCount, int sIntfCount, int hidCount, void*hid, size_t len);
-void ush_set_on_hiddevdesc_cb( onhiddevdesccb_t cb );
-typedef void(*onepdesccb_t)(uint8_t ref, int cfgCount, int epdCount, void*epd, size_t len);
-void ush_set_on_epdesc_cb( onepdesccb_t cb );
-
-// default callbacks on enumeration events
-void Default_USB_DetectCB( uint8_t usbNum, void * dev );
-void Default_USB_DisconnectCB( uint8_t usbNum );
-void Default_USB_DataCB(uint8_t usbNum, uint8_t byte_depth, uint8_t* data, uint8_t data_len);
-void Default_USB_ConfigDescCB( uint8_t ref, int cfgCount, void *lcfg, size_t len );
-void Default_USB_IfaceDescCb(uint8_t ref, int cfgCount, int sIntfCount, void* sIntf, size_t len);
-void Default_USB_HIDDevDescCb(uint8_t ref, int cfgCount, int sIntfCount, int hidCount, void*hid, size_t len);
-void Default_USB_EPDescCb(uint8_t ref, int cfgCount, int epdCount, void*epd, size_t len);
-
-// keyboard led controls
+// hid keyboard led controls
 uint8_t usbGetFlags(int _usb_num);
 void usbSetFlags( int _usb_num, uint8_t flags );
 
-// void setCPUDelay( uint8_t ticks );
-// int64_t get_system_time_us();
+// experimental for fast boot: bypass calibration by injecting cpudelay known good value
+void usb_set_calibration_delay(uint8_t nops_idx);
 
+// esp32 builtin led activity blinker
+typedef void(*onledblinkcb_t)( int on_off );
+void ush_set_on_led_blink_cb( onledblinkcb_t cb );
+extern void (*onLedBlinkCb)(int on_off);
+
+// pin config for one USB port
 typedef struct {
   union {
     struct {
@@ -119,7 +96,7 @@ typedef struct {
 } usb_port_pins_config_t;
 
 
-// pins configuration
+// pins config for the USB Host
 typedef struct {
   union {
     struct {
@@ -133,8 +110,8 @@ typedef struct {
   };
 } usb_pins_config_t;
 
+
 int usb_host_setup_pins(usb_pins_config_t pins_config);
-void usb_set_calibration_delay(uint8_t nops_idx);
 
 
 // Device Descriptor
@@ -156,7 +133,6 @@ typedef struct
   uint8_t bNumConfigurations;
 } sDevDesc;
 
-
 // Configuration Descriptor
 typedef struct
 {
@@ -169,7 +145,6 @@ typedef struct
   uint8_t bAttr;
   uint8_t bMaxPower;
 } sCfgDesc;
-
 
 // Interface Descriptor
 typedef struct
@@ -185,7 +160,6 @@ typedef struct
   uint8_t iIndex;
 } sIntfDesc;
 
-
 // HID Device Descriptor
 typedef struct
 {
@@ -197,8 +171,7 @@ typedef struct
   uint8_t   bReportDescriptorType;
   uint8_t   wItemLengthL;
   uint8_t   wItemLengthH;
-} HIDDescriptor;
-
+} sHIDDesc;
 
 // EndPoint Descriptor
 typedef struct
@@ -211,14 +184,50 @@ typedef struct
   uint8_t bInterval;
 } sEPDesc;
 
+// HID message
+typedef struct
+{
+  uint8_t src;
+  uint8_t len;
+  uint8_t data[0x100];
+} sHIDMsg;
 
-//// whatever that was
-// typedef struct
-// {
-//   uint8_t bLength;
-//   uint8_t bType;
-//   uint16_t wLang;
-// } sStrDesc;
+
+// queue message types between usb_host and cpp app layer
+typedef enum {
+  USH_DEV_DESC,
+  USH_CFG_DESC,
+  USH_IFACE_DESC,
+  USH_HIDDEV_DESC,
+  USH_EDP_DESC,
+  USH_HID_MSG,
+  USH_DISCONNECT
+} ush_msg_type_t;
+
+
+// queue message
+typedef struct {
+  uint8_t port;
+  ush_msg_type_t type;
+  uint8_t cfgCnt;
+  uint8_t intfCnt;
+  uint8_t hidCnt;
+  uint8_t epdCnt;
+  size_t len;
+  union {
+    uint8_t buf[272]; // 256 + 16
+    sDevDesc devDesc;
+    sCfgDesc cfgDesc;
+    sIntfDesc ifaceDesc;
+    sHIDDesc hidDesc;
+    sEPDesc edpDesc;
+    sHIDMsg hidMsg;
+  };
+} ush_q_msg_t;
+
+
+typedef void (*ush_xqueue_sender_t)(ush_q_msg_t msg); // queue sender callback
+void ush_set_queue_sender( ush_xqueue_sender_t xQueueSender ); // queue sender callback setter
 
 
 #endif

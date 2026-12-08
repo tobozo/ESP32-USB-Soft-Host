@@ -49,19 +49,19 @@
 
 #define T_START      0b00000001
 #define T_ACK        0b01001011
-//#define T_NACK       0b01011010
-//#define T_SOF        0b10100101
+#define T_NACK       0b01011010
+#define T_SOF        0b10100101
 #define T_SETUP      0b10110100
 #define T_DATA0      0b11000011
 #define T_DATA1      0b11010010
-//#define T_DATA2      0b11100001
+#define T_DATA2      0b11100001
 #define T_OUT        0b10000111
 #define T_IN         0b10010110
 
-//#define T_ERR        0b00111100
-//#define T_PRE        0b00111100
-//#define T_NYET       0b01101001
-//#define T_STALL      0b01111000
+#define T_ERR        0b00111100
+#define T_PRE        0b00111100
+#define T_NYET       0b01101001
+#define T_STALL      0b01111000
 
 // local non std
 #define T_NEED_ACK   0b01111011
@@ -82,9 +82,9 @@
 
 bool hid_device_connected = false;
 
-int tx_1bit_cpudelay         = 110;  //delay each bit transmit
-int rx_clk_delay_factor      = 25;    //received time factor delta clocks* rx_clk_delay_factor/rx_clk_delay_range
-int rx_timeout               = 64;    //receive time out no activity on bus
+int tx_1bit_cpudelay         = 110;  // delay each bit transmit
+int rx_clk_delay_factor      = 25;   // received time factor delta clocks* rx_clk_delay_factor/rx_clk_delay_range
+int rx_timeout               = 64;   // receive time out no activity on bus
 const int rx_clk_delay_range = 1024;
 
 
@@ -227,14 +227,14 @@ typedef struct
   int enabled;
   int selfNum;
   int bundleNum;
-  int endPointCount;
+  int edpCnt;
   int cnt;
 
   uint8_t flags_new;
   uint8_t flags;
 
-  uint32_t DP;
-  uint32_t DM;
+  gpio_num_t DP;
+  gpio_num_t DM;
 
   uint32_t pinOffset;
 
@@ -311,34 +311,34 @@ uint8_t decoded_rx_buf[DEF_BUFF_SIZE];
 // end temporary used inside lowlevel
 
 
-// forward declarations
-static uint32_t GPIOReadIn();
-static void setDMHighDPLow();
-static void setDMLowDPLow();
-static void setGPIOModeInput();
-static void setGPIOModeOutput();
+// message queue sender
+void nullQueueSendMsg(ush_q_msg_t) { }
+void (*xQueueSendMsg)(ush_q_msg_t msg) = nullQueueSendMsg;
+void ush_set_queue_sender( ush_xqueue_sender_t onUSHMsgCb ) { xQueueSendMsg = onUSHMsgCb ; }
+
+void xQueueSendHIDMsg( int ifaceCount, int ifaceId )
+{
+  ush_q_msg_t msg = (ush_q_msg_t){
+    .port = current->selfNum,
+    .type = USH_HID_MSG,
+    .intfCnt = ifaceCount,
+    .epdCnt = current->edpCnt,
+    .hidMsg = (sHIDMsg){
+      .src  = ifaceId,
+      .len  = current->acc_decoded_resp_counter,
+      .data = {0}
+    }
+  };
+  memcpy( msg.hidMsg.data, current->acc_decoded_resp, msg.hidMsg.len  );
+  xQueueSendMsg(msg);
+}
 
 
-// callbacks invoked by state machines
-void (*xQueueSendUSBMsg)(uint8_t src, uint8_t len, uint8_t *data) = NULL;
-void (*onConfigDescCb)(uint8_t ref, int cfgCount, void *lcfg, size_t len);
-void (*onIfaceDescCb)(uint8_t ref, int cfgCount, int sIntfCount, void* sIntf, size_t len);
-void (*onHIDDevDescCb)(uint8_t ref, int cfgCount, int sIntfCount, int hidCount, void*hid, size_t len);
-void (*onEPDescCb)(uint8_t ref, int cfgCount, int epdCount, void*epd, size_t len);
-void (*onDetectCB)(uint8_t usbNum, void *device) = NULL;
-void (*onDisconnectCB)( uint8_t usbNum ) = NULL;
-void (*onLedBlinkCB)(int on_off) = NULL;
-// callback setters
-void ush_set_usb_mess_cb( onusbmesscb_t onUSBMessCb ) { xQueueSendUSBMsg = onUSBMessCb; }
-void ush_set_on_configdesc_cb( onconfigdesccb_t cb ) { onConfigDescCb = cb; }
-void ush_set_on_ifacedesc_cb( onifacedesccb_t cb ) { onIfaceDescCb = cb; }
-void ush_set_on_hiddevdesc_cb( onhiddevdesccb_t cb ) { onHIDDevDescCb = cb; }
-void ush_set_on_epdesc_cb( onepdesccb_t cb ) { onEPDescCb = cb; }
-void ush_set_on_detect_cb( ondetectcb_t cb ) { onDetectCB = cb; }
-void ush_set_on_disconnect_cb( ondisconnectcb_t cb ) { onDisconnectCB = cb; }
-void ush_set_on_led_blink_cb( onledblinkcb_t cb ) { onLedBlinkCB = cb; }
+// led blinker
+void (*onLedBlinkCb)(int on_off) = NULL;
+void ush_set_on_led_blink_cb( onledblinkcb_t cb ) { onLedBlinkCb = cb; }
 
-
+// nop ticker
 void IRAM_ATTR (*cpuDelay)() = NULL;
 // use c++ templated nop() for cpudelay (see nops.hpp)
 typedef void (*CpuDelay_t)();
@@ -443,7 +443,7 @@ void xor_swap_uint16(uint16_t *x, uint16_t *y)
             |   idf v5.x   |    idf v6.x   |
             |--------------+---------------|
             | GPIO | dedic |  GPIO | dedic |
-   ---------|------+-------+-------+-------|
+   ---------+------+-------+-------+-------|
   | ESP32   |  ✓   |  n/a  |   ✓   |  n/a  |
   | ESP32S3 |  ✓   |   ✗   |   ✗   |   ✗   |
   | ESP32P4 |  ✗   |   ✗   |   ✗   |   ✗   |
@@ -1396,7 +1396,7 @@ void usb_phy_pkt_fsm()
   current->bComplete = 0;
 
   if( current->fsm_state == NOT_ATTACHED/*0*/ ) {
-    current->endPointCount = 0;
+    current->edpCnt = 0;
     current->cb_cmd    = CB_CHECK;
     current->fsm_state = ATTACHED;
   }
@@ -1472,15 +1472,15 @@ void usb_phy_pkt_fsm()
     }
     current->fsm_state = RX_READY;
   } else if( current->fsm_state == RX_READY/*100*/ ) { // RX_READY
-     if( onLedBlinkCB ) onLedBlinkCB(0);
+     if( onLedBlinkCb ) onLedBlinkCb(0);
      usb_phy_rx_in(T_IN,  ASSIGNED_USB_ADDRESS, 1, 8);
      current->fsm_state = MSG_IFACE0;
   } else if( current->fsm_state == MSG_IFACE0/*101*/ ) { // MSG_IFACE0
     if( current->acc_decoded_resp_counter >= 1 ) {
-      xQueueSendUSBMsg( current->selfNum * 4 + 0, current->acc_decoded_resp_counter, current->acc_decoded_resp );
-      if( onLedBlinkCB ) onLedBlinkCB(1);
+      xQueueSendHIDMsg( 1, current->selfNum * 4 + 0 );
+      if( onLedBlinkCb ) onLedBlinkCb(1);
     }
-    if( current->endPointCount >=2 ) {
+    if( current->edpCnt >=2 ) {
       usb_phy_rx_in(T_IN,  ASSIGNED_USB_ADDRESS, 2, 8);
       current->fsm_state  = MSG_IFACE1;
     } else {
@@ -1490,8 +1490,8 @@ void usb_phy_pkt_fsm()
     }
   } else if( current->fsm_state == MSG_IFACE1/*102*/ ) { // MSG_IFACE1
     if( current->acc_decoded_resp_counter >= 1 ) {
-      xQueueSendUSBMsg( current->selfNum * 4 + 1, current->acc_decoded_resp_counter, current->acc_decoded_resp );
-      if( onLedBlinkCB ) onLedBlinkCB(1);
+      xQueueSendHIDMsg( 2, current->selfNum * 4 + 1 );
+      if( onLedBlinkCb ) onLedBlinkCb(1);
     }
     current->cmd_timeout = 2;
     current->cb_cmd     = CB_WAIT1;
@@ -1588,11 +1588,9 @@ int checkPins(int portnum, int dp, int dm)
 
   if( dp < min_pin || dp >= SOC_GPIO_PIN_COUNT ) {
     printf("WARN: DP (pin %2d) not in [%d-%d] range\n", dp, min_pin, SOC_GPIO_PIN_COUNT );
-    //return 0;
   }
   if( dm < min_pin || dm >= SOC_GPIO_PIN_COUNT ) {
     printf("WARN: DM (pin %2d) not in [%d-%d] range\n", dm, min_pin, SOC_GPIO_PIN_COUNT );
-    //return 0;
   }
 
   #if SOC_GPIO_PIN_COUNT > 31
@@ -1678,13 +1676,6 @@ void usb_set_calibration_delay(uint8_t nops_idx)
 
 int usb_host_setup_pins(usb_pins_config_t pins_config)
 {
-  #ifdef DEBUG_ALL
-    if(!onConfigDescCb) onConfigDescCb = Default_USB_ConfigDescCB;
-    if(!onIfaceDescCb)  onIfaceDescCb  = Default_USB_IfaceDescCb;
-    if(!onHIDDevDescCb) onHIDDevDescCb = Default_USB_HIDDevDescCb;
-    if(!onEPDescCb)     onEPDescCb     = Default_USB_EPDescCb;
-  #endif
-
   decoded_rx_buf_head = 0;
   decoded_rx_buf_tail = 0;
   tx_bits_buf_store_cnt = 0;
@@ -1734,7 +1725,7 @@ int usb_host_setup_pins(usb_pins_config_t pins_config)
       current->wires_last_state  = 0;
       current->nacks             = 0;
       current->acks              = 0;
-      current->endPointCount     = 0;
+      current->edpCnt     = 0;
 
       // increment enabled logical ports count
       enabled_ports_count++;
@@ -1775,10 +1766,11 @@ int usb_host_setup_pins(usb_pins_config_t pins_config)
 
     #if defined DEBUG_ALL
 
-      log_d("Port# PHY:%d LOG:%d => { DM: %d, DP: %d, in_mask: 0x%02x, min_pin: 0x%02x, dm_mask: 0x%02x, dp_mask: 0x%02x, m_one: 0x%02x, p_one: 0x%02x, in_offset: 0x%02x }",
+      log_d("Port# PHY:%d LOG:%d => { DM:%d DP:%d in_mask:0x%02x out_ll_mask:0x%x min_pin:0x%02x dm_mask:0x%02x dp_mask:0x%02x m_one:0x%02x p_one:0x%02x in_offset:0x%02x }",
         current->selfNum, current->bundleNum,
         current->DM,      current->DP,
-        current->in_mask, current->min_pin,
+        current->in_mask, current->out_ll_mask,
+        current->min_pin,
         current->dm_mask, current->dp_mask,
         current->m_one,   current->p_one,
         current->in_offset
@@ -2006,7 +1998,7 @@ void usb_host_loop()
 // Handles descriptors callbacks and device mount/unmount.
 void ush_hid_loop()
 {
-  static int cntl = -1;
+  static int cntl = 0;
   cntl++;
   int ref = cntl%NUM_USB;
   sUsbCont_t * port = &usb_ports[ref];
@@ -2018,13 +2010,11 @@ void ush_hid_loop()
     static bool connected[4] = { false, false, false, false };
     if( hid_device_connected != connected[ref] ) { // state change
       connected[ref] = hid_device_connected;
-      if( ! hid_device_connected ) { // track disconnect (connect is already tracked by onDetectCB)
-        if( onDisconnectCB ) onDisconnectCB( ref );
+      if( ! hid_device_connected ) { // track disconnect (connect is already tracked outside this loop)
+        xQueueSendMsg((ush_q_msg_t){ .port=ref, .type=USH_DISCONNECT });
         #ifdef DEBUG_ALL
-        else {
           printf("USB#%d disconnected\n", ref);
           port->nacks = port->acks = 0;
-        }
         #endif
       }
     }
@@ -2032,7 +2022,7 @@ void ush_hid_loop()
 
   if( port->ufPrintDesc & 1 ) { // device detected?
     port->ufPrintDesc &= ~1ull;
-    if( onDetectCB ) onDetectCB( ref, (void*)&port->devDesc );
+    xQueueSendMsg((ush_q_msg_t){ .port = port->selfNum, .type = USH_DEV_DESC, .devDesc = port->devDesc });
   }
 
   if( port->ufPrintDesc & 2 ) { // packet is a descriptor, forward to 4
@@ -2047,7 +2037,12 @@ void ush_hid_loop()
     int hidCount   = 0;
     int pos        = 0;
 
-    port->endPointCount = 0; // reset count before enumeration
+    port->edpCnt = 0; // reset count before enumeration
+
+    sCfgDesc cfgDesc;
+    sIntfDesc ifaceDesc;
+    sHIDDesc hidDesc;
+    sEPDesc edpDesc;
 
     while( pos < port->desc_buf_len - 2 ) {
 
@@ -2062,16 +2057,20 @@ void ush_hid_loop()
 
         if( type == 0x2 ) { // Config Descriptor
           cfgCount++;
-          if(onConfigDescCb) onConfigDescCb(ref, cfgCount, &port->desc_buf[pos], len);
+          memcpy(&cfgDesc, &port->desc_buf[pos], len);
+          xQueueSendMsg((ush_q_msg_t){ .port=ref, .type=USH_CFG_DESC, .cfgCnt=cfgCount, .len=len, .cfgDesc=cfgDesc});
         } else if( type == 0x4 ) { // Interface Descriptor
           sIntfCount++;
-          if(onIfaceDescCb) onIfaceDescCb(ref, cfgCount, sIntfCount, &port->desc_buf[pos], len);
+          memcpy(&ifaceDesc, &port->desc_buf[pos], len);
+          xQueueSendMsg((ush_q_msg_t){ .port=ref, .type=USH_IFACE_DESC, .cfgCnt=cfgCount, .intfCnt=sIntfCount, .len=len, .ifaceDesc=ifaceDesc });
         } else if( type == 0x21 ) { // iInterface (HID Device Descriptor)
           hidCount++;
-          if(onHIDDevDescCb) onHIDDevDescCb(ref, cfgCount, sIntfCount, hidCount, &port->desc_buf[pos], len);
+          memcpy(&hidDesc, &port->desc_buf[pos], len);
+          xQueueSendMsg((ush_q_msg_t){ .port=ref, .type=USH_HIDDEV_DESC, .cfgCnt=cfgCount, .intfCnt=sIntfCount, .hidCnt=hidCount, .len=len, .hidDesc=hidDesc });
         } else if(type == 0x5) { // EndPoint Descriptor
-          port->endPointCount++;
-          if(onEPDescCb) onEPDescCb(ref, cfgCount, port->endPointCount, &port->desc_buf[pos], len);
+          port->edpCnt++;
+          memcpy(&edpDesc, &port->desc_buf[pos], len);
+          xQueueSendMsg((ush_q_msg_t){ .port=ref, .type=USH_EDP_DESC, .cfgCnt=cfgCount, .intfCnt=sIntfCount, .hidCnt=hidCount, .epdCnt=port->edpCnt, .len=len, .edpDesc=edpDesc });
         }
         #ifdef DEBUG_ALL
         else {
@@ -2095,101 +2094,4 @@ void ush_hid_loop()
     }
   }
 }
-
-
-
-void Default_USB_DetectCB( uint8_t usbNum, void * dev )
-{
-  sDevDesc *device = (sDevDesc*)dev;
-  printf("New device detected on USB#%d\n", usbNum);
-  printf("desc.bcdUSB             = 0x%04x\n", device->bcdUSB);
-  printf("desc.bDeviceClass       = 0x%02x\n", device->bDeviceClass);
-  printf("desc.bDeviceSubClass    = 0x%02x\n", device->bDeviceSubClass);
-  printf("desc.bDeviceProtocol    = 0x%02x\n", device->bDeviceProtocol);
-  printf("desc.bMaxPacketSize0    = 0x%02x\n", device->bMaxPacketSize0);
-  printf("desc.idVendor           = 0x%04x\n", device->idVendor);
-  printf("desc.idProduct          = 0x%04x\n", device->idProduct);
-  printf("desc.bcdDevice          = 0x%04x\n", device->bcdDevice);
-  printf("desc.iManufacturer      = 0x%02x\n", device->iManufacturer);
-  printf("desc.iSerialNumber      = 0x%02x\n", device->iSerialNumber);
-  printf("desc.bNumConfigurations = 0x%02x\n", device->bNumConfigurations);
-  // if( device->idProduct == mySupportedIdProduct && device->idVendor == mySupportedVendor ) {
-  //   myListenUSBPort = usbNum;
-  // }
-}
-
-
-void Default_USB_DisconnectCB( uint8_t usbNum )
-{
-  printf("USB#%d disconnected\n", usbNum);
-}
-
-
-void Default_USB_DataCB(uint8_t usbNum, uint8_t byte_depth, uint8_t* data, uint8_t data_len)
-{
-  // if( myListenUSBPort != usbNum ) return;
-  printf("in: ");
-  for( int k = 0; k < data_len; k++ ) {
-    printf("0x%02x ", data[k] );
-  }
-  printf("\n");
-}
-
-
-
-void Default_USB_ConfigDescCB( uint8_t ref, int cfgCount, void *cfg, size_t len )
-{
-  sCfgDesc *lcfg = (sCfgDesc*)cfg;
-  printf("Config Descriptor #%d\n", cfgCount);
-  printf("  cfg.wLength         = 0x%02x\n", lcfg->wLength);
-  printf("  cfg.bNumIntf        = 0x%02x\n", lcfg->bNumIntf);
-  printf("  cfg.bCV             = 0x%02x\n", lcfg->bCV);
-  printf("  cfg.bMaxPower       = %d\n",     lcfg->bMaxPower);
-}
-
-
-void Default_USB_IfaceDescCb(uint8_t ref, int cfgCount, int sIntfCount, void* Intf, size_t len)
-{
-  sIntfDesc *sIntf = (sIntfDesc*)Intf;
-  printf("    Interface Descriptor #%d\n", sIntfCount);
-  printf("      sIntf.bLength     = 0x%02x\n", sIntf->bLength);
-  printf("      sIntf.bType       = 0x%02x\n", sIntf->bType);
-  printf("      sIntf.iNum        = 0x%02x\n", sIntf->iNum);
-  printf("      sIntf.iAltString  = 0x%02x\n", sIntf->iAltString);
-  printf("      sIntf.bEndPoints  = 0x%02x\n", sIntf->bEndPoints);
-  printf("      sIntf.iClass      = 0x%02x\n", sIntf->iClass);
-  printf("      sIntf.iSub        = 0x%02x\n", sIntf->iSub);
-  printf("      sIntf.iProto      = 0x%02x\n", sIntf->iProto);
-  printf("      sIntf.iIndex      = 0x%02x\n", sIntf->iIndex);
-}
-
-
-void Default_USB_HIDDevDescCb(uint8_t ref, int cfgCount, int sIntfCount, int hidCount, void*vhid, size_t len)
-{
-  HIDDescriptor *hid = (HIDDescriptor*)vhid;
-  printf("      HID Device Descriptor #%d\n", hidCount);
-  printf("        hid.bLength               = 0x%02x\n", hid->bLength               );
-  printf("        hid.bDescriptorType       = 0x%02x\n", hid->bDescriptorType       );
-  printf("        hid.bcdHID                = 0x%02x\n", hid->bcdHID                );
-  printf("        hid.bCountryCode          = 0x%02x\n", hid->bCountryCode          );
-  printf("        hid.bNumDescriptors       = 0x%02x\n", hid->bNumDescriptors       );
-  printf("        hid.bReportDescriptorType = 0x%02x\n", hid->bReportDescriptorType );
-  printf("        hid.wItemLengthL          = 0x%02x\n", hid->wItemLengthL          );
-  printf("        hid.wItemLengthH          = 0x%02x\n", hid->wItemLengthH          );
-}
-
-
-void Default_USB_EPDescCb(uint8_t ref, int cfgCount, int epdCount, void*vepd, size_t len)
-{
-  sEPDesc *epd = (sEPDesc*)vepd;
-  printf("      EndPoint Descriptor #%d\n", epdCount);
-  printf("        epd.bLength       = 0x%02x\n", epd->bLength);
-  printf("        epd.bType         = 0x%02x\n", epd->bType);
-  printf("        epd.bEPAdd        = 0x%02x\n", epd->bEPAdd);
-  printf("        epd.bAttr         = 0x%02x\n", epd->bAttr);
-  printf("        epd.wPayLoad      = 0x%02x\n", epd->wPayLoad);
-  printf("        epd.bInterval     = 0x%02x\n", epd->bInterval);
-}
-
-
 

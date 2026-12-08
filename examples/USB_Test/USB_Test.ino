@@ -119,16 +119,13 @@
   // #define DM_P3  32 // NOTE: pin >= 32
 #endif
 
-// static int8_t myListenUSBPort = -1;
-// uint16_t myIDVendor = 0x1c4f;
-// uint16_t myIDProduct = 0x0002;
 
 static bool device_detected = false;
 
-static void onDeviceDetect( uint8_t usbNum, void * dev )
+static void onDeviceDetect( uint8_t usbNum, usb_dev_descriptor_t* dev )
 {
   auto device = (usb_dev_descriptor_t*)dev;
-  printf("New device detected on USB#%d\n", usbNum);
+  printf("**************New device detected on USB#%d\n", usbNum);
   printf("desc.bcdUSB             = 0x%04x\n", device->bcdUSB);
   printf("desc.bDeviceClass       = 0x%02x\n", device->bDeviceClass);
   printf("desc.bDeviceSubClass    = 0x%02x\n", device->bDeviceSubClass);
@@ -141,19 +138,15 @@ static void onDeviceDetect( uint8_t usbNum, void * dev )
   printf("desc.iProduct           = 0x%02x\n", device->iProduct);
   printf("desc.iSerialNumber      = 0x%02x\n", device->iSerialNumber);
   printf("desc.bNumConfigurations = 0x%02x\n", device->bNumConfigurations);
-  // if( device->iProduct == myIDProduct && device->iManufacturer == myIDVendor ) {
-  //   myListenUSBPort = usbNum;
-  // }
   device_detected = true;
 }
 
 
-static void onData(uint8_t usbNum, uint8_t byte_depth, uint8_t* data, uint8_t data_len)
+static void onInterfaceData(uint8_t usbNum, int ifaceNum, int edpCount, hid_msg_t* hidMsg)
 {
-  // if( myListenUSBPort != usbNum ) return;
-  printf("port %d in: ", usbNum);
-  for(int k=0;k<data_len;k++) {
-    printf("0x%02x ", data[k] );
+  printf("Port: %d, iface: %d/%d ", usbNum, ifaceNum, edpCount);
+  for( int k = 0; k < hidMsg->len; k++ ) {
+    printf("0x%02x ", hidMsg->data[k] );
   }
   printf("\n");
 }
@@ -161,7 +154,7 @@ static void onData(uint8_t usbNum, uint8_t byte_depth, uint8_t* data, uint8_t da
 
 static void onDisconnectCb( uint8_t portnum )
 {
-  printf("USB#%d disconnected\n", portnum);
+  printf("***************USB#%d disconnected\n", portnum);
 }
 
 
@@ -189,11 +182,15 @@ void setup()
   printf("USB Soft Host Test for %s\n", PROFILE_NAME );
   // USH.setTaskCore( 0 );
   // USH.setBlinkPin( (gpio_num_t) 2 );
-  USH.setOnConfigDescCb( Default_USB_ConfigDescCB );
-  USH.setOnIfaceDescCb( Default_USB_IfaceDescCb );
-  USH.setOnHIDDevDescCb( Default_USB_HIDDevDescCb );
-  USH.setOnEPDescCb( Default_USB_EPDescCb );
-  USH.setOndisconnectCb( onDisconnectCb );
+  // USH.setOnConfigDescCb( Default_USB_ConfigDescCB );
+  // USH.setOnIfaceDescCb( Default_USB_IfaceDescCb );
+  // USH.setOnHIDDevDescCb( Default_USB_HIDDevDescCb );
+  // USH.setOnEPDescCb( Default_USB_EPDescCb );
+
+  USH.setOnDisconnectCb( onDisconnectCb );
+  USH.setOnDataCb( onInterfaceData );
+  USH.setOndetectCb( onDeviceDetect );
+
   USH.setTaskCore( xPortGetCoreID() );
   USH.setTaskPriority( 16 ); // NOTE: set higher priority value if device detection stutters
 
@@ -201,7 +198,7 @@ void setup()
     while( Serial.available() ) Serial.read(); // clear serial buffer
   #endif
 
-  if( ! USH.init( USH_Pins_Config, onDeviceDetect, onData ) )
+  if( ! USH.init( USH_Pins_Config ) )
     printf("USB Soft Host init Failed :(\n");
 
 
