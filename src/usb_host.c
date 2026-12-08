@@ -566,7 +566,7 @@ USH_STATIC int setGPIOMasks(sUsbCont_t* usb_port)
 }
 
 
-USH_STATIC IRAM_ATTR void ush_write_op(const usb_ops_t op, uint32_t pin, uint32_t shifted_val)
+USH_STATIC void ush_write_op(const usb_ops_t op, uint32_t pin, uint32_t shifted_val)
 {
   switch(op)
   {
@@ -606,7 +606,7 @@ USH_STATIC void ush_write_ops(sUsbCont_t* usb_port, int opid)
 }
 
 
-USH_STATIC void IRAM_ATTR GPIOWriteLow(uint32_t pin)
+USH_STATIC void GPIOWriteLow(uint32_t pin)
 {
   if( pin < 32 )
     GPIO_WRITE_LOW = (1ull << pin);
@@ -617,7 +617,7 @@ USH_STATIC void IRAM_ATTR GPIOWriteLow(uint32_t pin)
 }
 
 
-USH_STATIC void IRAM_ATTR GPIOWriteHigh(uint32_t pin)
+USH_STATIC void GPIOWriteHigh(uint32_t pin)
 {
   if( pin < 32 )
     GPIO_WRITE_HIGH = (1ull << pin);
@@ -628,7 +628,7 @@ USH_STATIC void IRAM_ATTR GPIOWriteHigh(uint32_t pin)
 }
 
 
-USH_STATIC void IRAM_ATTR setDMHighDPLow() // when in output mode
+USH_STATIC void setDMHighDPLow() // when in output mode
 {
   #if defined USE_DEDIC_GPIO // TODO: Fix this
     ush_write_ll_dm_dp(current, 1, 0);
@@ -639,7 +639,7 @@ USH_STATIC void IRAM_ATTR setDMHighDPLow() // when in output mode
 }
 
 
-USH_STATIC void IRAM_ATTR setDMLowDPLow() // when in output mode
+USH_STATIC void setDMLowDPLow() // when in output mode
 {
   #if defined USE_DEDIC_GPIO // TODO: Fix this
     ush_write_ll_dm_dp(current, 0, 0);
@@ -650,7 +650,7 @@ USH_STATIC void IRAM_ATTR setDMLowDPLow() // when in output mode
 }
 
 
-USH_STATIC void IRAM_ATTR setGPIOModeInput()
+USH_STATIC void setGPIOModeInput()
 {
   // #if defined USE_DEDIC_GPIO
   //   // although 2x slower than the #else branch, this doesn't need "if(pin<32)" logic
@@ -671,7 +671,7 @@ USH_STATIC void IRAM_ATTR setGPIOModeInput()
 }
 
 
-USH_STATIC void IRAM_ATTR setGPIOModeOutput()
+USH_STATIC void setGPIOModeOutput()
 {
   // #if defined USE_DEDIC_GPIO
   //   // although 2x slower than the #else branch, this doesn't need "if(pin<32)" logic
