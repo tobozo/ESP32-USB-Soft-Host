@@ -5,6 +5,7 @@ on:
     - '**.ino'
     - '**.cpp'
     - '**.h'
+    - '**.c'
     - '**ArduinoBuild.yml'
   pull_request:
   workflow_dispatch:
