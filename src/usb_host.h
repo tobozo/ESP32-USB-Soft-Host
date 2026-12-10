@@ -35,22 +35,6 @@
 // Uncomment this to test dedic_gpio
 // #define USE_DEDIC_GPIO
 
-#if defined USE_DEDIC_GPIO
-  #if defined CONFIG_SOC_DEDICATED_GPIO_SUPPORTED && __has_include("driver/dedic_gpio.h") && __has_include("hal/dedic_gpio_cpu_ll.h")
-    #include "driver/dedic_gpio.h"
-    #include "hal/dedic_gpio_cpu_ll.h"
-  #else
-    #warning "USE_DEDIC_GPIO is set but not supported on this device, it will be disabled"
-    #undef USE_DEDIC_GPIO
-  #endif
-#endif
-
-#ifdef PLATFORMIO
-  #include "esp32-hal.h"
-#else
-  #include "hal/cpu_hal.h"
-  #include "hal/gpio_hal.h"
-#endif
 
 #if defined DEBUG_ALL
   void print_debug_states();
@@ -69,8 +53,11 @@
 #define  NUM_USB              4
 
 // hid and host loops, for the timer an task
-void IRAM_ATTR ush_hid_loop();
-void IRAM_ATTR usb_host_loop();
+//void IRAM_ATTR ush_hid_loop();
+
+
+void setCPUDelay(uint8_t ticks);
+extern void (*cpuDelay)();
 
 // hid keyboard led controls
 uint8_t usbGetFlags(int _usb_num);
@@ -78,6 +65,7 @@ void usbSetFlags( int _usb_num, uint8_t flags );
 
 // experimental for fast boot: bypass calibration by injecting cpudelay known good value
 void usb_set_calibration_delay(uint8_t nops_idx);
+int16_t usb_get_calibration_delay();
 
 // esp32 builtin led activity blinker
 typedef void(*onledblinkcb_t)( int on_off );
@@ -189,19 +177,15 @@ typedef struct
 {
   uint8_t src;
   uint8_t len;
-  uint8_t data[0x100];
+  uint8_t data[64];
 } sHIDMsg;
 
 
 // queue message types between usb_host and cpp app layer
 typedef enum {
-  USH_DEV_DESC,
-  USH_CFG_DESC,
-  USH_IFACE_DESC,
-  USH_HIDDEV_DESC,
-  USH_EDP_DESC,
-  USH_HID_MSG,
-  USH_DISCONNECT
+  USH_PLUG_UNPLUG, // plug event
+  USH_DISCOVER,    // descriptors
+  USH_HID_MSG,     // HID message
 } ush_msg_type_t;
 
 
@@ -215,19 +199,48 @@ typedef struct {
   uint8_t epdCnt;
   size_t len;
   union {
-    uint8_t buf[272]; // 256 + 16
-    sDevDesc devDesc;
-    sCfgDesc cfgDesc;
-    sIntfDesc ifaceDesc;
-    sHIDDesc hidDesc;
-    sEPDesc edpDesc;
-    sHIDMsg hidMsg;
+    sDevDesc  *devDesc;
+    sCfgDesc  *cfgDesc;
+    sIntfDesc *ifaceDesc;
+    sHIDDesc  *hidDesc;
+    sEPDesc   *edpDesc;
+    sHIDMsg   *hidMsg;
+    void      *ptr;
   };
 } ush_q_msg_t;
 
 
-typedef void (*ush_xqueue_sender_t)(ush_q_msg_t msg); // queue sender callback
+typedef bool (*ush_xqueue_sender_t)(const ush_q_msg_t *msg); // queue sender callback
 void ush_set_queue_sender( ush_xqueue_sender_t xQueueSender ); // queue sender callback setter
 
+// callback signatures shared with upper layer
+typedef void(*ush_onplug)( uint8_t usbNum );
+typedef void(*ush_onunplug)( uint8_t usbNum );
+typedef void(*ush_ondetect)( uint8_t usbNum, sDevDesc* device );
+typedef void(*ush_onifacedata)(uint8_t usbNum, int ifaceCount, int edpCount, sHIDMsg* hidMsg);
+typedef void(*ush_ondisconnect)( uint8_t usbNum );
+typedef void(*ush_onconfigdesc)( uint8_t ref, int cfgCount, void *lcfg, size_t len );
+typedef void(*ush_onifacedesc)(uint8_t ref, int cfgCount, int sIntfCount, void* sIntf, size_t len);
+typedef void(*ush_onhiddevdesc)(uint8_t ref, int cfgCount, int sIntfCount, int hidCount, void*hid, size_t len);
+typedef void(*ush_onepdesc)(uint8_t ref, int cfgCount, int epdCount, void*epd, size_t len);
+typedef void(*ush_print)( uint8_t usbNum, uint8_t byte_depth, uint8_t* data, uint8_t data_len ); // kept for debug
+
+// callbacks holder
+typedef struct
+{
+  ush_onplug       onPlug                ;
+  ush_onunplug     onUnplug              ;
+  ush_onifacedata  onInterfaceData       ;
+  ush_ondetect     onDeviceDetect        ;
+  ush_onconfigdesc onConfigDescriptor    ;
+  ush_onifacedesc  onInterfaceDescriptor ;
+  ush_onhiddevdesc onDeviceDescriptor    ;
+  ush_onepdesc     onEndpointDescriptor  ;
+  ush_ondisconnect onDisconnect          ;
+  ush_print        onData                ;
+} ush_callbacks_t;
+
+bool usb_host_loop();
+void usb_dev_parse_descriptors(uint8_t portNum, ush_callbacks_t* callbacks);
 
 #endif

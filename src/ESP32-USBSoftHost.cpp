@@ -1,7 +1,11 @@
 
 #include "./ESP32-USBSoftHost.hpp"
 
-#include "nops.hpp"
+#if (!defined CONFIG_IDF_TARGET_ESP32 && ! defined CONFIG_IDF_TARGET_ESP32C3) || defined CONFIG_ESP_SYSTEM_MEMPROT_FEATURE
+  // this uses a lot of IRAM
+  #include "nops.hpp"
+#endif
+
 
 #include "esp_err.h"
 #include "esp_log.h"
@@ -14,33 +18,31 @@
 //static xQueueHandle hid_msg_queue = NULL;
 static xQueueHandle ush_msg_queue = NULL;
 
+// Calibrating the port is only necessary once per device.
+// While ESP32-USB-Soft-Host doesn't provide persistence,
+//
+// Port calibration value is stored in RTC mem.
+RTC_DATA_ATTR int16_t calibration_delay = -1;
+
+void USB_SOFT_HOST::setCalibration(uint8_t cycles)
+{
+  calibration_delay = cycles;
+}
+
+int16_t USB_SOFT_HOST::getCalibration()
+{
+  return calibration_delay;
+}
+
 
 
 volatile uint32_t isr_ticks = 0; // alarm debug: this should be updated a ~1KHz = +1000 every second
 
-static bool ush_timer_on_alarm_cb(gptimer_handle_t timer, const gptimer_alarm_event_data_t *edata, void *ushptr)
+static bool IRAM_ATTR ush_timer_on_alarm_cb(gptimer_handle_t timer, const gptimer_alarm_event_data_t *edata, void*)
 {
-  //// stop the timer when the alarm occurs
-  // gptimer_stop(timer);
-
-  usb_host_loop();
-
+  bool ret = usb_host_loop();
   isr_ticks = isr_ticks + 1;
-
-  //// set counter & re-arm alarm
-  // gptimer_set_raw_count(timer, edata->alarm_value);
-  // gptimer_alarm_config_t alarm_config = {
-  //     .alarm_count = edata->alarm_value + ALARM_INTERVAL, // Next alarm in 1000000us (1s) from the current alarm
-  //     //.reload_count = 0,
-  //     .flags = { .auto_reload_on_alarm = false },
-  // };
-  //// Update the alarm value
-  // gptimer_set_alarm_action(timer, &alarm_config);
-  //// resume the timer
-  // gptimer_start(timer);
-
-  // Return whether a high-priority task was awakened during the above operations to notify the scheduler to switch tasks
-  return true;
+  return ret;
 }
 
 
@@ -49,7 +51,18 @@ gpio_num_t USB_SOFT_HOST::blink_gpio = GPIO_NUM_NC;
 void (*USB_SOFT_HOST::onTick)() = nullptr;
 void USB_SOFT_HOST::setTaskTicker( ush_ontick cb ) { onTick = cb; }
 
-ush_callbacks_t USB_SOFT_HOST::callbacks = ush_callbacks_t();
+ush_callbacks_t USB_SOFT_HOST::callbacks = (ush_callbacks_t){
+  .onPlug                = Default_USB_PlugCb,
+  .onUnplug              = Default_USB_UnplugCb,
+  .onInterfaceData       = Default_DataCb, // on keypress/release/push/click/move
+  .onDeviceDetect        = Default_USB_DetectCB,
+  .onConfigDescriptor    = Default_USB_ConfigDescCB,
+  .onInterfaceDescriptor = Default_USB_IfaceDescCb,
+  .onDeviceDescriptor    = Default_USB_HIDDevDescCb,
+  .onEndpointDescriptor  = Default_USB_EPDescCb,
+  .onDisconnect          = Default_USB_DisconnectCB,
+  .onData                = nullptr // kept for DEBUG
+};
 
 void USB_SOFT_HOST::setOnDataCb( ush_print cb ) { callbacks.onData = cb; callbacks.onInterfaceData = nullptr; }
 void USB_SOFT_HOST::setOnDataCb( ush_onifacedata cb ) { callbacks.onInterfaceData = cb; callbacks.onData = nullptr; }
@@ -63,7 +76,7 @@ void USB_SOFT_HOST::setOnEPDescCb( ush_onepdesc cb ) { callbacks.onEndpointDescr
 void USB_SOFT_HOST::setBlinkPin( gpio_num_t pin_number ) { blink_gpio = pin_number; }
 void USB_SOFT_HOST::setActivityBlinker( onledblinkcb_t onActivityCB ) { ush_set_on_led_blink_cb( onActivityCB ); }
 
-void USB_SOFT_HOST::onLedBlinkDefault(int on_off) { digitalWrite(blink_gpio, on_off); }
+void USB_SOFT_HOST::onLedBlinkDefault(int on_off) { gpio_set_level(blink_gpio, on_off); }
 
 bool USB_SOFT_HOST::init( usb_pins_config_t pconf )
 {
@@ -71,10 +84,15 @@ bool USB_SOFT_HOST::init( usb_pins_config_t pconf )
 
   if( preInit() ) {
     log_d("Attaching Timer Task");
-    xTaskCreatePinnedToCore(USB_SOFT_HOST::HIDTask, "USB Soft Host Timer Task", 8192, this, priority, NULL, core);
+    xTaskCreatePinnedToCore(USB_SOFT_HOST::HIDTask, "USB Soft Host Timer Task", 8192, this, task_priority, NULL, core);
 
     while(!timer_init_done)
-      vTaskDelay(1);
+      vTaskDelay(10);
+
+    if( calibration_delay < 0 ) { // first calibration
+      calibration_delay = usb_get_calibration_delay();
+      log_d("Stored new cpuDelay calibration value '%d' in RTC memory\n", calibration_delay);
+    }
 
     return inited;
   }
@@ -123,9 +141,7 @@ int USB_SOFT_HOST::timerInit()
     timer_config.clk_src       = GPTIMER_CLK_SRC;
     timer_config.direction     = GPTIMER_COUNT_UP ;
     timer_config.resolution_hz = timer_resolution_hz ; // Note: 1MHz here but the usual resolution for oversampling USB-LS is 48 MHz
-    // timer_config.intr_priority = 16 ; // GPTimer interrupt priority, if set to 0, the driver will try to allocate an interrupt with a relative low priority (1,2,3)
-    // timer_config.intr_shared = 1, // Set true, the timer interrupt number can be shared with other peripherals
-    // timer_config.flags = {.allow_pd }
+    timer_config.intr_priority = timer_int_priority; // GPTimer interrupt priority is usually 0, but we need strict timing so 3 is a minimum
   };
 
   gptimer_event_callbacks_t cbs = {
@@ -148,14 +164,15 @@ int USB_SOFT_HOST::timerInit()
   // Set the timer's alarm action
   ESP_GOTO_ON_ERROR(gptimer_set_alarm_action(gptimer, &alarm_config), err, TAG, "Failed to set timer alarm action");
   // Register timer event callback functions, allowing user context to be carried
-  ESP_GOTO_ON_ERROR(gptimer_register_event_callbacks(gptimer, &cbs, this), err, TAG, "Failed to register timer callback");
+  ESP_GOTO_ON_ERROR(gptimer_register_event_callbacks(gptimer, &cbs, (void *)ush_msg_queue), err, TAG, "Failed to register timer callback");
   // Enable the timer
   ESP_GOTO_ON_ERROR(gptimer_enable(gptimer), err, TAG, "Failed to enable the timer");
+  vTaskDelay(10); // don't start the timer immediately after enabling
   // reset timer ticks counter for auto-test after timer starts
   isr_ticks = 0;
   // Start the timer
   ESP_GOTO_ON_ERROR(gptimer_start(gptimer), err, TAG, "Failed to start the timer");
-  esp_rom_delay_us(100000u); // delaying 100ms should fire the timer a hundred times
+  vTaskDelay(pdMS_TO_TICKS(100)); // delaying 100ms should fire the timer a hundred times
   timer_ticks = isr_ticks; // expected value = 100
   if( timer_ticks != 100 ) {
     log_w("Timer fired %lu ticks in 100ms (expected: exactly 100 ticks)", timer_ticks);
@@ -178,23 +195,39 @@ bool USB_SOFT_HOST::preInit()
 {
   if( inited ) return false;
 
+  if( calibration_delay > -1 ) { // last calibration delay found
+    // use last known good cpuDelay value, skip calibration
+    usb_set_calibration_delay(calibration_delay);
+  }
   #if defined DEBUG_ALL
+  else {
     log_d("Checking available USB Delays");
-    static portMUX_TYPE my_spinlock = portMUX_INITIALIZER_UNLOCKED;
-    for(uint8_t i=0;i<0xff;i++)
+    static portMUX_TYPE spinlock = portMUX_INITIALIZER_UNLOCKED;
+
+    // TODO: sort ascending
+    //uint16_t delays[0xff];
+
+    // pre-arm cache for nops[0]
+    setCPUDelay(0);
+    cpuDelay();
+
+
+    for( uint8_t i = 0; i < 0xff; i++ )
     {
-      auto cpuDelay = nops[i];
+      setCPUDelay(i);
       // using asm "memory" trick + lock to prevent the compiler from optimizing the benchmark
-      portENTER_CRITICAL(&my_spinlock);
+      portENTER_CRITICAL(&spinlock);
       asm volatile("" ::: "memory");
       auto start = esp_cpu_get_cycle_count();
       cpuDelay();
       auto end = esp_cpu_get_cycle_count();
       asm volatile("" ::: "memory");
-      portEXIT_CRITICAL(&my_spinlock);
+      portEXIT_CRITICAL(&spinlock);
       uint64_t elapsed = (end-start);
+      //delays[i] = elapsed;
       log_d("Nop[%02x] ~= %llu cycles", i, elapsed);
     }
+  }
   #endif
 
   #if defined USE_DEDIC_GPIO
@@ -220,11 +253,11 @@ bool USB_SOFT_HOST::preInit()
 
 
 // usb_host C internals will use a queue sender to prevent clogging the USB loop
-void USB_SOFT_HOST::xQueueSender(ush_q_msg_t _msg)
+bool IRAM_ATTR USB_SOFT_HOST::xQueueSender(const ush_q_msg_t *msg)
 {
-  ush_q_msg_t msg;
-  msg = _msg;
-  xQueueSend( ush_msg_queue, ( void * ) &msg,(TickType_t)0 );
+  BaseType_t high_task_awoken = pdFALSE;
+  xQueueSendFromISR(ush_msg_queue, (void*)msg, &high_task_awoken);
+  return (high_task_awoken == pdTRUE);
 }
 
 
@@ -234,9 +267,9 @@ void USB_SOFT_HOST::HIDTask(void *arg)
   auto u = (USB_SOFT_HOST*)arg;
   auto cb = u->callbacks;
 
-  log_d("Creating message queue");
-  ush_set_queue_sender( xQueueSender ); // Attach our cpp xQueueSender to the C layer
-  ush_msg_queue = xQueueCreate( 10, sizeof(ush_q_msg_t)+1 ); // Create queue
+  log_d("Creating message queue (10x %d bytes)", sizeof(ush_q_msg_t));
+  ush_set_queue_sender( u->xQueueSender ); // Attach our cpp xQueueSender to the C layer
+  ush_msg_queue = xQueueCreate( 100, sizeof(ush_q_msg_t) ); // Create queue
 
   log_d("Setting up pins and calibration");
   int enabled_ports_count = usb_host_setup_pins( u->usb_pins_config );
@@ -253,35 +286,41 @@ void USB_SOFT_HOST::HIDTask(void *arg)
     goto _exit_task;
   }
 
-  log_d("USB Soft Host Timer task is now running on core #%d with priority %d\n", u->core, u->priority);
+  log_d("USB Soft Host is now running on core #%d with timer/task priorities %d/%d\n", u->core, u->timer_int_priority, u->task_priority);
 
-  while (1) {
+  while(1)
+  {
     ush_q_msg_t msg;
 
-    if( xQueueReceive(ush_msg_queue, &msg, 0) ) {
-      switch( msg.type ) {
-        case USH_DEV_DESC:    if( cb.onDeviceDetect )        cb.onDeviceDetect( msg.port, &msg.devDesc ); break;
-        case USH_CFG_DESC:    if( cb.onConfigDescriptor )    cb.onConfigDescriptor( msg.port, msg.cfgCnt, &msg.cfgDesc, msg.len ); break;
-        case USH_IFACE_DESC:  if( cb.onInterfaceDescriptor ) cb.onInterfaceDescriptor(msg.port, msg.cfgCnt, msg.intfCnt, &msg.ifaceDesc, msg.len); break;
-        case USH_HIDDEV_DESC: if( cb.onDeviceDescriptor )    cb.onDeviceDescriptor(msg.port, msg.cfgCnt, msg.intfCnt, msg.hidCnt, &msg.hidDesc, msg.len); break;
-        case USH_EDP_DESC:    if( cb.onEndpointDescriptor )  cb.onEndpointDescriptor(msg.port, msg.cfgCnt, msg.epdCnt, &msg.edpDesc, msg.len); break;
-        case USH_HID_MSG:     if( cb.onInterfaceData) cb.onInterfaceData(msg.port, msg.intfCnt, msg.epdCnt, &msg.hidMsg);
-                         else if( cb.onData ) cb.onData( msg.hidMsg.src/4, 32, msg.hidMsg.data, msg.hidMsg.len ); // for debug
+    while( xQueueReceive(ush_msg_queue, &msg, pdMS_TO_TICKS(10)) == pdTRUE )
+    {
+      switch( msg.type )
+      {
+        case USH_PLUG_UNPLUG:
+          if( msg.len == 0) { // unplug event
+            if( cb.onDisconnect ) cb.onDisconnect(msg.port);
+            if( cb.onUnplug ) cb.onUnplug(msg.port);
+            break;
+          } // plug event
+          if( cb.onPlug ) cb.onPlug(msg.port);
         break;
-        case USH_DISCONNECT:  if( cb.onDisconnect )          cb.onDisconnect( msg.port ); break;
+        case USH_DISCOVER: // device detected
+          usb_dev_parse_descriptors(msg.port, &cb);
+        break;
+        case USH_HID_MSG: // keypress, release, mouse move, etc, max 64 bytes of data
+          if( cb.onInterfaceData) cb.onInterfaceData(msg.port, msg.intfCnt, msg.epdCnt, msg.hidMsg);
+          else if( cb.onData )    cb.onData( msg.hidMsg->src/4, 32, msg.hidMsg->data, msg.hidMsg->len ); // for debug
+        break;
         default: break;
       }
     }
 
-    // USB Host: handle callbacks
-    ush_hid_loop();
     if( onTick ) onTick();
-    vTaskDelay(10 / portTICK_PERIOD_MS);
   }
 
   _exit_task:
-  // if( gptimer ) stop timer && gptimer_delete()
-  // if( hid_msg_queue ) purge queue && xQueueDelete()
+  // TODO: clean gptimer   - if( gptimer ) gptimer_stop(gptimer) && gptimer_delete(gptimer)
+  // TODO: clean msg queue - if( hid_msg_queue ) purge queue && xQueueDelete()
   vTaskDelete(NULL);
 }
 
@@ -331,6 +370,16 @@ void USB_SOFT_HOST::TimerResume()
 }
 
 
+
+void Default_USB_PlugCb( uint8_t usbNum )
+{
+  printf("USB#%d: a device was plugged\n", usbNum);
+}
+
+void Default_USB_UnplugCb( uint8_t usbNum )
+{
+  printf("USB#%d: a device was unplugged\n", usbNum);
+}
 
 
 void Default_USB_DetectCB( uint8_t usbNum, usb_dev_descriptor_t * device )

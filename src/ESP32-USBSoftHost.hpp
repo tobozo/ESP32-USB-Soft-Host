@@ -25,6 +25,8 @@ typedef sEPDesc   hid_endpoint_descriptor_t;
 typedef sHIDMsg   hid_msg_t;
 
 // default callbacks on enumeration and data events
+void Default_USB_PlugCb( uint8_t usbNum );
+void Default_USB_UnplugCb( uint8_t usbNum );
 void Default_USB_DetectCB( uint8_t usbNum, usb_dev_descriptor_t* dev_descriptor);
 void Default_USB_DisconnectCB( uint8_t usbNum );
 void Default_DataCb(uint8_t usbNum, int ifaceNum, int edpCount, hid_msg_t* hidMsg);
@@ -34,30 +36,9 @@ void Default_USB_HIDDevDescCb(uint8_t ref, int cfgCount, int sIntfCount, int hid
 void Default_USB_EPDescCb(uint8_t ref, int cfgCount, int epdCount, void*epd, size_t len);
 void Default_USB_DataCB(uint8_t ifaceNum, uint8_t byte_depth, uint8_t* data, uint8_t data_len); // kept for debugging, use onInterfaceData(Default_DataCb) instead
 
-// callback signatures
-typedef void(*ush_ondetect)( uint8_t usbNum, sDevDesc* device );
-typedef void(*ush_onifacedata)(uint8_t usbNum, int ifaceCount, int edpCount, sHIDMsg* hidMsg);
-typedef void(*ush_ondisconnect)( uint8_t usbNum );
-typedef void(*ush_onconfigdesc)( uint8_t ref, int cfgCount, void *lcfg, size_t len );
-typedef void(*ush_onifacedesc)(uint8_t ref, int cfgCount, int sIntfCount, void* sIntf, size_t len);
-typedef void(*ush_onhiddevdesc)(uint8_t ref, int cfgCount, int sIntfCount, int hidCount, void*hid, size_t len);
-typedef void(*ush_onepdesc)(uint8_t ref, int cfgCount, int epdCount, void*epd, size_t len);
-typedef void(*ush_print)( uint8_t usbNum, uint8_t byte_depth, uint8_t* data, uint8_t data_len ); // kept for debug
+
 // cpp task ticker
 typedef void(*ush_ontick)();
-
-// callbacks holder
-struct ush_callbacks_t
-{
-  ush_onifacedata  onInterfaceData       {Default_DataCb}; // on keypress/release/push/click/move
-  ush_ondetect     onDeviceDetect        {Default_USB_DetectCB};
-  ush_onconfigdesc onConfigDescriptor    {Default_USB_ConfigDescCB};
-  ush_onifacedesc  onInterfaceDescriptor {Default_USB_IfaceDescCb};
-  ush_onhiddevdesc onDeviceDescriptor    {Default_USB_HIDDevDescCb};
-  ush_onepdesc     onEndpointDescriptor  {Default_USB_EPDescCb};
-  ush_ondisconnect onDisconnect          {Default_USB_DisconnectCB};
-  ush_print        onData                {nullptr}; // kept for DEBUG
-};
 
 
 class USB_SOFT_HOST
@@ -77,9 +58,12 @@ class USB_SOFT_HOST
 
     void setTaskTicker( ush_ontick onTickCB );
     void setActivityBlinker( onledblinkcb_t onActivityCB );
-    void setTaskPriority( uint8_t p ) { priority = p; };
+    void setTaskPriority( uint8_t p ) { task_priority = p; };
+    void setTimerPriority( uint8_t p ) { timer_int_priority = p; };
     void setTaskCore( uint8_t c ) { core = c; }
     void setBlinkPin( gpio_num_t pin_number );
+    void setCalibration(uint8_t cycles);
+    int16_t getCalibration();
 
     [[deprecated("Renamed setOnConfigDescCb()")]] void setOnConfigDescCB( ush_onconfigdesc cb ) { setOnConfigDescCb(cb); };
     [[deprecated("Renamed setOnDisconnectCb()")]] void setOndisconnectCb( ush_ondisconnect cb ) { setOnDisconnectCb(cb); };
@@ -102,18 +86,19 @@ class USB_SOFT_HOST
     bool inited = false;
     bool paused = false;
 
-    uint8_t priority = 5; // TODO: default task priority configMAX_PRIORITIES
-    uint8_t core = 0; // TODO: default core
+    uint8_t task_priority = 5; // TODO: default task priority configMAX_PRIORITIES e.g. ESP32P4 wants 16 while ESP32 is okay with the defaults
+    uint8_t timer_int_priority = 3; // timer interrupt priority, setting this to 3 improved the loop with ESP32
+    uint8_t core = ARDUINO_RUNNING_CORE; //xPortGetCoreID();
 
     int intr_alloc_flags = ESP_INTR_FLAG_IRAM;
-
-    static gpio_num_t blink_gpio;
-    static void onLedBlinkDefault(int on_off);
 
     int timerInit();
     bool preInit();
 
-    static void xQueueSender(ush_q_msg_t _msg); // usb_host message xQueue sender
+    static gpio_num_t blink_gpio;
+    static void onLedBlinkDefault(int on_off);
+
+    static bool xQueueSender(const ush_q_msg_t *msg); // usb_host message xQueue sender
     static ush_callbacks_t callbacks; // callbacks triggered by xQueue receiver
     static void HIDTask(void *arg); // hid task loop to receive queued messages
 

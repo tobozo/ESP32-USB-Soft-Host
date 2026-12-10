@@ -84,9 +84,9 @@
   #define DM_P3  12 // ok ESP32-S2-Kaluga
 #elif defined ARDUINO_M5STACK_TAB5 // WARNING: Tab5 not working yet, needs dedic_gpio* to be fixed
   #include <M5Unified.h> // Tab5 need some registers poked to power the PortA
-  #define PROFILE_NAME "M5Tab5 / ESP32 P4"
-  #define DP_P0   -1//53 // porta NOTE: pin >= 32
-  #define DM_P0   -1//54 // porta NOTE: pin 54 has no IO_MUX_GPIO on ESP32P4, dedic_gpio* may be the only way
+  #define PROFILE_NAME "M5Tab5 / ESP32 P4" // Currently broken
+  #define DP_P0   53 // porta NOTE: pin >= 32
+  #define DM_P0   54 // porta NOTE: pin 54 has no IO_MUX_GPIO on ESP32P4, dedic_gpio* may be the only way
   #define DP_P1    4//-1//47 // M-Bus (free) NOTE: pin >= 32
   #define DM_P1    2//-1//48 // M-Bus (free) NOTE: pin >= 32
   #define DP_P2   -1//17 // M-Bus (free)
@@ -95,7 +95,7 @@
   #define DM_P3   -1//18 // M-Bus (MISO)
 #elif defined ARDUINO_M5STACK_CORES3
   #include <M5Unified.h> // CoreS3 need some registers poked to power the PortA while charging
-  #define PROFILE_NAME "M5Stack CoreS3 (PORTB)"
+  #define PROFILE_NAME "M5Stack CoreS3"
   #define DP_P0   9 // portb
   #define DM_P0   8 // portb
   #define DP_P1   1 // porta
@@ -177,10 +177,13 @@ void setup()
     M5.Power.setExtOutput(true, m5::ext_port_mask_t::ext_PA);
   #endif
 
-  delay(1000);
+  #if defined DEBUG_ALL
+    while( Serial.available() ) Serial.read(); // clear serial buffer from any garbage
+    delay(1000);
+  #endif
 
   printf("USB Soft Host Test for %s\n", PROFILE_NAME );
-  // USH.setTaskCore( 0 );
+
   // USH.setBlinkPin( (gpio_num_t) 2 );
   // USH.setOnConfigDescCb( Default_USB_ConfigDescCB );
   // USH.setOnIfaceDescCb( Default_USB_IfaceDescCb );
@@ -191,37 +194,34 @@ void setup()
   USH.setOnDataCb( onInterfaceData );
   USH.setOndetectCb( onDeviceDetect );
 
-  USH.setTaskCore( xPortGetCoreID() );
-  USH.setTaskPriority( 16 ); // NOTE: set higher priority value if device detection stutters
+  // Hardcoded here, but the value could be read from a persistent storage like NVS
+  // Also see USH.getCalibration() block after USH.init()
+  // uint8_t my_saved_calibration_value = 13; // e.g. int16_t maybe_calibration_value = Preferences.getShort("ush.calibration", -1);
+  // USH.setCalibration( my_saved_calibration_value );
 
-  #if defined DEBUG_ALL
-    while( Serial.available() ) Serial.read(); // clear serial buffer
-  #endif
+  //USH.setTaskCore( xPortGetCoreID() ); // Default=ARDUINO_RUNNING_CORE, but core 1 recommended.
+  //USH.setTaskPriority( 16 ); // Default=5. Set higher if detection stutters (enumeration storm), or lower if detection lags.
+  //USH.setTimerPriority( 3 ); // Default=3. Lower = less precision. Don't go higher or it gets crashy.
 
-  if( ! USH.init( USH_Pins_Config ) )
+  if( ! USH.init( USH_Pins_Config ) ) {
     printf("USB Soft Host init Failed :(\n");
+    while(1) vTaskDelay(1);
+  }
+
+  // int16_t maybe_calibration_value = USH.getCalibration();
+  // if( maybe_calibration_value >= 0 ) {
+  //   uint8_t calibration_value = maybe_calibration_value & 0xff;
+  //   printf("Calibration value: 0x%02x\n",  calibration_value);
+  //   // Save the value to some persistent storage like NVS, and on next boot the calibration will be skipped.
+  //   // e.g. Preferences.setShort("ush.calibration", calibration_value);
+  // }
 
 
 }
 
 void loop()
 {
-  #if defined DEBUG_ALL
-    static bool debug_ready = false;
-    if( debug_ready ) {
-      print_debug_states();
-      debug_ready = false;
-    }
-
-    if( Serial.available() && Serial.read() ) {
-      debug_ready = true;
-      while( Serial.available() ) Serial.read(); // clear serial buffer
-    }
-    vTaskDelay(100);
-  #else
-    vTaskDelete(NULL);
-  #endif
-
+  vTaskDelete(NULL);
 }
 
 

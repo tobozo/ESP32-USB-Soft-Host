@@ -36,15 +36,36 @@
      - *BREAKING CHANGE* Starting at v0.2.0 this library requires esp-idf v5.5 or newer
      - Dropped software/group timers for gptimers
      - Renamed many internal variables and functions
-     - Switched all SOCs to templated nop's for cpuDelay (only ESP32 was using MALLOC_CAP_EXEC)
+     - Switched more SOCs to templated nop's for cpuDelay (only ESP32 and ESP32C3+memprot_disabled are using MALLOC_CAP_EXEC)
      - Added per-soc lookup matrixes for pin number discrimination at runtime
      - Added logic to handle pins higher than 31
      - Enable `#define USE_DEDIC_GPIO` branch to test experimental dedic_gpio* support (i.e. with any ESP32 model except the classic)
+     - Fixed occasional enumeration storms by moving descriptor callbacks outside the state machine
+     - Added more IRAM_ATTR and DRAM_ATTR markers
+     - Now using ISR logic to queue USB messages
+     - Better distinction between plug/unplug, device detection and communication
 
 \*/
 
 
 #include "usb_host.h"
+
+#if defined USE_DEDIC_GPIO
+  #if defined CONFIG_SOC_DEDICATED_GPIO_SUPPORTED && __has_include("driver/dedic_gpio.h") && __has_include("hal/dedic_gpio_cpu_ll.h")
+    #include "driver/dedic_gpio.h"
+    #include "hal/dedic_gpio_cpu_ll.h"
+  #else
+    #warning "USE_DEDIC_GPIO is set but not supported on this device, it will be disabled"
+    #undef USE_DEDIC_GPIO
+  #endif
+#endif
+
+#ifdef PLATFORMIO
+  #include "esp32-hal.h"
+#else
+  #include "hal/cpu_hal.h"
+  #include "hal/gpio_hal.h"
+#endif
 
 
 #define T_START      0b00000001
@@ -118,8 +139,8 @@ enum DeviceState
   ATTACHED,
   POWERED,
   DEFAULT,
-  ADDRESS,
-  PARSE_CONFIG,
+  SET_ADDRESS,
+  PARSE_CONFIG, // get descriptor (device)
   PARSE_CONFIG1,
   PARSE_CONFIG2,
   PARSE_CONFIG3,
@@ -161,64 +182,65 @@ enum CallbackCmd
 };
 
 
+#ifdef DEBUG_ALL
 
-const char* deviceStateToString(int deviceState)
-{
-  switch(deviceState)
+  const char* deviceStateToString(int deviceState)
   {
-    case NOT_ATTACHED    : return "NOT_ATTACHED    "; break;
-    case ATTACHED        : return "ATTACHED        "; break;
-    case POWERED         : return "POWERED         "; break;
-    case DEFAULT         : return "DEFAULT         "; break;
-    case ADDRESS         : return "ADDRESS         "; break;
-    case PARSE_CONFIG    : return "PARSE_CONFIG    "; break;
-    case PARSE_CONFIG1   : return "PARSE_CONFIG1   "; break;
-    case PARSE_CONFIG2   : return "PARSE_CONFIG2   "; break;
-    case PARSE_CONFIG3   : return "PARSE_CONFIG3   "; break;
-    case POST_ATTACHED   : return "POST_ATTACHED   "; break;
+    switch(deviceState)
+    {
+      case NOT_ATTACHED    : return "NOT_ATTACHED    "; break;
+      case ATTACHED        : return "ATTACHED        "; break;
+      case POWERED         : return "POWERED         "; break;
+      case DEFAULT         : return "DEFAULT         "; break;
+      case SET_ADDRESS     : return "SET_ADDRESS     "; break;
+      case PARSE_CONFIG    : return "PARSE_CONFIG    "; break;
+      case PARSE_CONFIG1   : return "PARSE_CONFIG1   "; break;
+      case PARSE_CONFIG2   : return "PARSE_CONFIG2   "; break;
+      case PARSE_CONFIG3   : return "PARSE_CONFIG3   "; break;
+      case POST_ATTACHED   : return "POST_ATTACHED   "; break;
 
-    // case RESET_COMPLETE  : return "RESET_COMPLETE  "; break;
-    // case POWERED_COMPLETE: return "POWERED_COMPLETE"; break;
-    // case DEFAULT_COMPL   : return "DEFAULT_COMPL   "; break;
+      // case RESET_COMPLETE  : return "RESET_COMPLETE  "; break;
+      // case POWERED_COMPLETE: return "POWERED_COMPLETE"; break;
+      // case DEFAULT_COMPL   : return "DEFAULT_COMPL   "; break;
 
-    case DEV_CONFIG      : return "DEV_CONFIG      "; break;
-    case IFACE_CONFIG    : return "IFACE_CONFIG    "; break;
-    case SET_FLAGS       : return "SET_FLAGS       "; break;
-    case RX_READY        : return "RX_READY        "; break;
-    case MSG_IFACE0      : return "MSG_IFACE0      "; break;
-    case MSG_IFACE1      : return "MSG_IFACE1      "; break;
-    case GO_SETFLAGS     : return "GO_SETFLAGS     "; break;
+      case DEV_CONFIG      : return "DEV_CONFIG      "; break;
+      case IFACE_CONFIG    : return "IFACE_CONFIG    "; break;
+      case SET_FLAGS       : return "SET_FLAGS       "; break;
+      case RX_READY        : return "RX_READY        "; break;
+      case MSG_IFACE0      : return "MSG_IFACE0      "; break;
+      case MSG_IFACE1      : return "MSG_IFACE1      "; break;
+      case GO_SETFLAGS     : return "GO_SETFLAGS     "; break;
 
+    }
+    static char default_state[18] = {0};
+    snprintf(default_state, 17, "%16d", deviceState);
+    return default_state;
   }
-  static char default_state[18] = {0};
-  snprintf(default_state, 17, "%16d", deviceState);
-  return default_state;
-}
 
-const char* callbackCmdToString(int callbackCmd)
-{
-  switch( callbackCmd )
+  const char* callbackCmdToString(int callbackCmd)
   {
-    case CB_CHECK: return "CB_CHECK"; break;
-    case CB_RESET: return "CB_RESET"; break;
-    case CB_WAIT0: return "CB_WAIT0"; break;
-    case CB_POWER: return "CB_POWER"; break;
-    case CB_TICK : return "CB_TICK "; break;
-    case CB_2    : return "CB_2    "; break;
-    case CB_2Ack : return "CB_2Ack "; break;
-    case CB_3    : return "CB_3    "; break;
-    case CB_4    : return "CB_4    "; break;
-    case CB_5    : return "CB_5    "; break;
-    case CB_6    : return "CB_6    "; break;
-    case CB_7    : return "CB_7    "; break;
-    case CB_8    : return "CB_8    "; break;
-    case CB_9    : return "CB_9    "; break;
-    case CB_WAIT1: return "CB_WAIT1"; break;
+    switch( callbackCmd )
+    {
+      case CB_CHECK: return "CB_CHECK"; break;
+      case CB_RESET: return "CB_RESET"; break;
+      case CB_WAIT0: return "CB_WAIT0"; break;
+      case CB_POWER: return "CB_POWER"; break;
+      case CB_TICK : return "CB_TICK "; break;
+      case CB_2    : return "CB_2    "; break;
+      case CB_2Ack : return "CB_2Ack "; break;
+      case CB_3    : return "CB_3    "; break;
+      case CB_4    : return "CB_4    "; break;
+      case CB_5    : return "CB_5    "; break;
+      case CB_6    : return "CB_6    "; break;
+      case CB_7    : return "CB_7    "; break;
+      case CB_8    : return "CB_8    "; break;
+      case CB_9    : return "CB_9    "; break;
+      case CB_WAIT1: return "CB_WAIT1"; break;
+    }
+    return "CB_?????";
   }
-  return "CB_?????";
-}
 
-
+#endif
 
 
 //Req rq;
@@ -229,6 +251,9 @@ typedef struct
   int bundleNum;
   int edpCnt;
   int cnt;
+
+  bool is_connected;
+  bool was_connected;
 
   uint8_t flags_new;
   uint8_t flags;
@@ -255,6 +280,7 @@ typedef struct
 
   sDevDesc devDesc;
   sCfgDesc configDesc;
+
   Req rq;
 
   int nacks;
@@ -296,62 +322,145 @@ sUsbCont_t usb_ports[NUM_USB];
 
 // temporary used inside lowlevel
 volatile uint8_t rx_buf_bytes_cnt; // NRZI buffer
-uint16_t rx_buf[DEF_BUFF_SIZE];
+DRAM_ATTR uint16_t rx_buf[DEF_BUFF_SIZE];
 
 volatile uint8_t tx_bits_buf_store_cnt;
 //uint8_t tx_bits_buf_store[DEF_BUFF_SIZE];
 uint8_t* tx_bits_buf_store = (uint8_t*)&rx_buf[0];
 
 volatile uint8_t tx_buf_cnt;
-uint8_t tx_buf[DEF_BUFF_SIZE];
+DRAM_ATTR uint8_t tx_buf[DEF_BUFF_SIZE];
 
 volatile uint8_t decoded_rx_buf_head;
 volatile uint8_t decoded_rx_buf_tail;
-uint8_t decoded_rx_buf[DEF_BUFF_SIZE];
+DRAM_ATTR uint8_t decoded_rx_buf[DEF_BUFF_SIZE];
 // end temporary used inside lowlevel
 
 
 // message queue sender
-void nullQueueSendMsg(ush_q_msg_t) { }
-void (*xQueueSendMsg)(ush_q_msg_t msg) = nullQueueSendMsg;
+bool IRAM_ATTR nullQueueSendMsg(const ush_q_msg_t*) { return false; }
+bool (*xQueueSendMsg)(const ush_q_msg_t* msg) = nullQueueSendMsg;
+bool IRAM_ATTR xQueueSendMsgRef(const ush_q_msg_t msg) { return xQueueSendMsg(&msg); }
+
 void ush_set_queue_sender( ush_xqueue_sender_t onUSHMsgCb ) { xQueueSendMsg = onUSHMsgCb ; }
 
-void xQueueSendHIDMsg( int ifaceCount, int ifaceId )
+bool IRAM_ATTR xQueueSendHIDMsg( sUsbCont_t* port, int ifaceCount, int ifaceId )
 {
-  ush_q_msg_t msg = (ush_q_msg_t){
-    .port = current->selfNum,
-    .type = USH_HID_MSG,
-    .intfCnt = ifaceCount,
-    .epdCnt = current->edpCnt,
-    .hidMsg = (sHIDMsg){
-      .src  = ifaceId,
-      .len  = current->acc_decoded_resp_counter,
-      .data = {0}
-    }
+  static ush_q_msg_t msgStore[4] = { {0}, {0}, {0}, {0} };
+  static sHIDMsg hidMsgStore[4]  = { {0}, {0}, {0}, {0} };
+
+  ush_q_msg_t *msg = &msgStore[port->selfNum];
+  sHIDMsg *hidMsg  = &hidMsgStore[port->selfNum];
+
+  *hidMsg = (sHIDMsg){
+    .src  = ifaceId,
+    .len  = port->acc_decoded_resp_counter,
+    .data = {0}
   };
-  memcpy( msg.hidMsg.data, current->acc_decoded_resp, msg.hidMsg.len  );
-  xQueueSendMsg(msg);
+
+  memcpy( hidMsg->data, port->acc_decoded_resp, hidMsg->len<64?hidMsg->len:64  );
+
+  *msg = (ush_q_msg_t){
+    .port    = port->selfNum,
+    .type    = USH_HID_MSG,
+    .intfCnt = ifaceCount,
+    .epdCnt  = port->edpCnt,
+    .hidMsg  = hidMsg
+  };
+
+  return xQueueSendMsg(msg);
 }
 
 
 // led blinker
-void (*onLedBlinkCb)(int on_off) = NULL;
+void IRAM_ATTR (*onLedBlinkCb)(int on_off) = NULL;
 void ush_set_on_led_blink_cb( onledblinkcb_t cb ) { onLedBlinkCb = cb; }
 
 // nop ticker
-void IRAM_ATTR (*cpuDelay)() = NULL;
-// use c++ templated nop() for cpudelay (see nops.hpp)
-typedef void (*CpuDelay_t)();
-extern CpuDelay_t nops[256];
+void (*cpuDelay)() = NULL;
 static uint8_t nopticks = 0;
-void IRAM_ATTR setCPUDelay(uint8_t ticks)
+
+#if defined CONFIG_ESP_SYSTEM_MEMPROT_FEATURE // can't use MALLOC_CAP_EXEC
+
+  // use c++ templated asm("nop") or asm(".rept %0\n\t nop \n\t .endr" :: "i"(N) : "memory"); for cpudelay (see nops.hpp)
+  typedef void (*CpuDelay_t)();
+  extern CpuDelay_t nops[256];
+
+#else
+
+  #if defined __XTENSA__ // defined CONFIG_IDF_TARGET_ESP32
+    // XTENSA opcodes of void test_delay() {__asm__ (" nop"); __asm__ (" nop"); __asm__ (" nop"); ...}
+    //36 41 00 3d f0 1d f0 00 // one  nop
+    //36 41 00 3d f0 3d f0 3d f0 3d f0 3d f0 1d f0 00  // five  nops
+    //36 41 00 3d f0 3d f0 3d f0 3d f0 3d f0 3d f0 1d  f0 00 00 00 //
+    const uint16_t delay_asm_opcode_size = 0x280;
+    const uint8_t set_delay_asm_header[] = { 0x36, 0x41, 0 };
+    const uint8_t set_delay_asm_header_size = 3;
+    const uint8_t set_delay_nop[] = { 0x3d, 0xf0 };
+    const uint8_t set_delay_nop_size = 2;
+    const uint8_t set_delay_asm_footer[] = { 0x1d, 0xf0, 0, 0 };
+    const uint8_t set_delay_asm_footer_size = 4;
+  #elif defined __riscv // defined CONFIG_IDF_TARGET_ESP32C3
+    // RISCV opcodes of void test_delay() {__asm__ (" nop"); __asm__ (" nop"); __asm__ (" nop"); ...}
+    //36 41 00 3d f0 1d f0 00 // one  nop
+    //36 41 00 3d f0 3d f0 3d f0 3d f0 3d f0 1d f0 00  // five  nops
+    //36 41 00 3d f0 3d f0 3d f0 3d f0 3d f0 3d f0 1d  f0 00 00 00 //
+    const uint16_t delay_asm_opcode_size = 0x210;
+    const uint8_t set_delay_asm_header[1] = { 0 };
+    const uint8_t set_delay_asm_header_size = 0;
+    const uint8_t set_delay_nop[] = { 0x1, 0x0 };
+    const uint8_t set_delay_nop_size = 2;
+    const uint8_t set_delay_asm_footer[] = { 0x82, 0x80 };
+    const uint8_t set_delay_asm_footer_size = 2;
+  #else
+    #error "Unknown architecture, only RISCV and Xtensa are supported"
+  #endif
+
+  void IRAM_ATTR (*delayASM)() = NULL;
+
+  // load xtensa or riscv nopcodes into executable memory segment
+  void setDelay(uint8_t ticks)
+  {
+    uint8_t* refPtr;
+    if( ! delayASM ) // first allocation
+      refPtr = malloc(delay_asm_opcode_size);
+    else
+      refPtr = heap_caps_realloc(delayASM, delay_asm_opcode_size, MALLOC_CAP_8BIT);
+
+    uint8_t* opcodes = (uint8_t*)refPtr;
+    //put head of delay procedure
+    for( uint8_t i = 0; i < set_delay_asm_header_size; i++ )
+      *opcodes++ = set_delay_asm_header[i];
+    for( int k = 0; k < ticks; k++ ) //put NOPs
+      for( uint8_t i = 0; i < set_delay_nop_size; i++ )
+        *opcodes++ = set_delay_nop[i];
+    //put tail of delay procedure
+    for( uint8_t i = 0; i < set_delay_asm_footer_size; i++ )
+      *opcodes++ = set_delay_asm_footer[i];
+    // realloc it as executable memory segment
+    delayASM = heap_caps_realloc( refPtr, delay_asm_opcode_size, MALLOC_CAP_EXEC );
+
+    if( ! delayASM ) {
+      log_e("Unable to realloc %d bytes with MALLOC_CAP_EXEC. Is memory protection really disabled? Opcodes address = %p", delay_asm_opcode_size, delayASM);
+    }
+  }
+
+
+#endif
+
+void setCPUDelay(uint8_t ticks)
 {
-  cpuDelay = nops[ticks];
+  #if !defined CONFIG_ESP_SYSTEM_MEMPROT_FEATURE
+    setDelay( ticks );
+    cpuDelay = delayASM;
+  #else
+    cpuDelay = nops[ticks];
+  #endif
   nopticks = ticks;
 }
 
 
-uint8_t reverse_uint8(uint8_t j)
+uint8_t IRAM_ATTR reverse_uint8(uint8_t j)
 {
   uint8_t res = 0;
   for( int i = 0; i < 8; i++ ) {
@@ -362,7 +471,7 @@ uint8_t reverse_uint8(uint8_t j)
 }
 
 
-uint16_t reverse_uint16(uint16_t j)
+uint16_t IRAM_ATTR reverse_uint16(uint16_t j)
 {
   uint16_t res = 0;
   for( int i = 0; i < 16; i++ ) {
@@ -507,7 +616,7 @@ void xor_swap_uint16(uint16_t *x, uint16_t *y)
 
 
 
-  USH_STATIC void ush_write_ll_dm_dp(sUsbCont_t* usb_port, uint32_t dm_value, uint32_t dp_value)
+  USH_STATIC IRAM_ATTR void ush_write_ll_dm_dp(sUsbCont_t* usb_port, uint32_t dm_value, uint32_t dp_value)
   {
     uint32_t bundle_sub_val = ( (dm_value==WRITE_HIGH ? usb_port->dm_mask : 0) | (dp_value==WRITE_HIGH ? usb_port->dp_mask : 0) );
     dedic_gpio_cpu_ll_write_mask(usb_port->out_ll_mask, bundle_sub_val << usb_bundle_out_offset);
@@ -566,7 +675,7 @@ USH_STATIC int setGPIOMasks(sUsbCont_t* usb_port)
 }
 
 
-USH_STATIC void ush_write_op(const usb_ops_t op, uint32_t pin, uint32_t shifted_val)
+USH_STATIC IRAM_ATTR void ush_write_op(const usb_ops_t op, uint32_t pin, uint32_t shifted_val)
 {
   switch(op)
   {
@@ -591,7 +700,7 @@ USH_STATIC void ush_write_op(const usb_ops_t op, uint32_t pin, uint32_t shifted_
 }
 
 
-USH_STATIC void ush_write_ops(sUsbCont_t* usb_port, int opid)
+USH_STATIC IRAM_ATTR void ush_write_ops(sUsbCont_t* usb_port, int opid)
 {
   if(opid<0 || opid>3) {
     printf("Bad op id: %d\n", opid);
@@ -606,7 +715,7 @@ USH_STATIC void ush_write_ops(sUsbCont_t* usb_port, int opid)
 }
 
 
-USH_STATIC void GPIOWriteLow(uint32_t pin)
+USH_STATIC IRAM_ATTR void GPIOWriteLow(uint32_t pin)
 {
   if( pin < 32 )
     GPIO_WRITE_LOW = (1ull << pin);
@@ -617,7 +726,7 @@ USH_STATIC void GPIOWriteLow(uint32_t pin)
 }
 
 
-USH_STATIC void GPIOWriteHigh(uint32_t pin)
+USH_STATIC IRAM_ATTR void GPIOWriteHigh(uint32_t pin)
 {
   if( pin < 32 )
     GPIO_WRITE_HIGH = (1ull << pin);
@@ -628,7 +737,7 @@ USH_STATIC void GPIOWriteHigh(uint32_t pin)
 }
 
 
-USH_STATIC void setDMHighDPLow() // when in output mode
+USH_STATIC IRAM_ATTR void setDMHighDPLow() // when in output mode
 {
   #if defined USE_DEDIC_GPIO // TODO: Fix this
     ush_write_ll_dm_dp(current, 1, 0);
@@ -639,7 +748,7 @@ USH_STATIC void setDMHighDPLow() // when in output mode
 }
 
 
-USH_STATIC void setDMLowDPLow() // when in output mode
+USH_STATIC IRAM_ATTR void setDMLowDPLow() // when in output mode
 {
   #if defined USE_DEDIC_GPIO // TODO: Fix this
     ush_write_ll_dm_dp(current, 0, 0);
@@ -650,7 +759,7 @@ USH_STATIC void setDMLowDPLow() // when in output mode
 }
 
 
-USH_STATIC void setGPIOModeInput()
+USH_STATIC IRAM_ATTR void setGPIOModeInput()
 {
   // #if defined USE_DEDIC_GPIO
   //   // although 2x slower than the #else branch, this doesn't need "if(pin<32)" logic
@@ -671,7 +780,7 @@ USH_STATIC void setGPIOModeInput()
 }
 
 
-USH_STATIC void setGPIOModeOutput()
+USH_STATIC IRAM_ATTR void setGPIOModeOutput()
 {
   // #if defined USE_DEDIC_GPIO
   //   // although 2x slower than the #else branch, this doesn't need "if(pin<32)" logic
@@ -692,7 +801,7 @@ USH_STATIC void setGPIOModeOutput()
 }
 
 
-USH_STATIC uint32_t GPIOReadIn()
+USH_STATIC IRAM_ATTR uint32_t GPIOReadIn()
 {
   #if defined USE_DEDIC_GPIO // TODO: Fix this
     uint32_t raw_in = dedic_gpio_cpu_ll_read_in();
@@ -717,84 +826,72 @@ USH_STATIC uint32_t GPIOReadIn()
 
 
 
-void reset_tx_buf_count()
+void IRAM_ATTR reset_tx_buf_count()
 {
   tx_buf_cnt = 0;
 }
 
 
-void decoded_rx_buf_clear()
+void IRAM_ATTR decoded_rx_buf_clear()
 {
   decoded_rx_buf_tail = decoded_rx_buf_head;
 }
 
 
-void decoded_rx_buf_put(uint8_t val)
+void IRAM_ATTR decoded_rx_buf_put(uint8_t val)
 {
   decoded_rx_buf[decoded_rx_buf_head] = val;
   decoded_rx_buf_head++;
 }
 
 
-uint8_t decoded_rx_buf_get()
+uint8_t IRAM_ATTR decoded_rx_buf_get()
 {
   return decoded_rx_buf[decoded_rx_buf_tail++];
 }
 
 
-uint8_t decoded_rx_buf_size()
+uint8_t IRAM_ATTR decoded_rx_buf_size()
 {
   return (uint8_t )(decoded_rx_buf_head-decoded_rx_buf_tail);
 }
 
 
-uint8_t tx_buf_store_crc5()
+uint8_t IRAM_ATTR tx_buf_store_crc5()
 {
-  uint8_t   crcb;
-  uint8_t   rem;
+  const uint8_t crcb = 0b00101;
+  uint8_t rem = 0b11111;
 
-  crcb = 0b00101;
-  rem =  0b11111;
-
-  for( int k=16; k < tx_bits_buf_store_cnt; k++ ) {
-    int rb = (rem>>4)&1;
-    rem   =  (rem<<1)&0b11111;
-
-    if( rb ^ ( tx_bits_buf_store[k] & 1 ) ) {
-      rem ^= crcb;
-    }
+  for (int k = 16; k < tx_bits_buf_store_cnt; k++) {
+    // Creates 0xFF if XOR result is 1, or 0x00 if XOR result is 0 (zero branches)
+    uint8_t mask = -(((rem >> 4) ^ tx_bits_buf_store[k]) & 1);
+    rem = ((rem << 1) ^ (crcb & mask)) & 0b11111;
   }
-  return (~rem)&0b11111;
+  return (~rem) & 0b11111;
+}
+
+uint32_t IRAM_ATTR tx_buf_store_crc16()
+{
+  const uint32_t crcb = 0x8005; // 0b1000000000000101
+  uint32_t rem = 0xFFFF;        // 0b1111111111111111
+
+  for (int k = 16; k < tx_bits_buf_store_cnt; k++) {
+    // Creates 0xFFFFFFFF if XOR result is 1, or 0x00000000 if 0 (zero branches)
+    uint32_t mask = -(((rem >> 15) ^ tx_bits_buf_store[k]) & 1);
+    rem = ((rem << 1) ^ (crcb & mask)) & 0xFFFF;
+  }
+  return (~rem) & 0xFFFF;
 }
 
 
-uint32_t tx_buf_store_crc16()
-{
-  uint32_t   crcb;
-  uint32_t   rem;
 
-  crcb = 0b1000000000000101;
-  rem =  0b1111111111111111;
-
-  for( int k=16; k < tx_bits_buf_store_cnt; k++ ) {
-    int rb = (rem >> 15) & 1;
-    rem    = (rem << 1)  & 0b1111111111111111;
-
-    if( rb ^ ( tx_bits_buf_store[k] & 1 ) ) {
-      rem ^= crcb;
-    }
-  }
-  return (~rem) & 0b1111111111111111;
-}
-
-
-void tx_buf_store_push_bit(int bit)
+void IRAM_ATTR tx_buf_store_push_bit(int bit)
 {
   tx_bits_buf_store[tx_bits_buf_store_cnt++] = bit;
 }
 
 
-void tx_buf_store_push_msb(uint16_t msg, int N)
+void IRAM_ATTR tx_buf_store_push_msb(uint16_t msg, int N)
 {
   for( int k=0; k < N; k++ ) {
     tx_buf_store_push_bit( msg & (1 << (N - 1 - k)) ? 1 : 0 );
@@ -802,7 +899,7 @@ void tx_buf_store_push_msb(uint16_t msg, int N)
 }
 
 
-void tx_buf_store_push_lsb(uint16_t msg, int N)
+void IRAM_ATTR tx_buf_store_push_lsb(uint16_t msg, int N)
 {
   for( int k=0; k < N; k++ ) {
     tx_buf_store_push_bit( msg & (1 << (k)) ? 1 : 0 );
@@ -810,7 +907,7 @@ void tx_buf_store_push_lsb(uint16_t msg, int N)
 }
 
 
-void tx_buf_repack()
+void IRAM_ATTR tx_buf_repack()
 {
   int last = USB_LS_J;
   int cntOnes = 0;
@@ -861,7 +958,7 @@ uint16_t last_debug_buff[DEF_BUFF_SIZE];
 #endif
 
 
-int parse_rx_buf()
+int IRAM_ATTR parse_rx_buf()
 {
 
   if( ! rx_buf_bytes_cnt )
@@ -959,7 +1056,7 @@ int parse_rx_buf()
 }
 
 
-void tx_buf_send()
+void IRAM_ATTR tx_buf_send()
 {
   uint8_t k;
   setGPIOModeOutput();
@@ -972,14 +1069,14 @@ void tx_buf_send()
 }
 
 
-uint8_t cpu_get_cycle_count_8d8(void)
+uint8_t IRAM_ATTR cpu_get_cycle_count_8d8(void)
 {
   uint32_t ccount = esp_cpu_get_cycle_count();
   return ccount>>3;
 }
 
 
-void tx_rx()
+void IRAM_ATTR tx_rx()
 {
   register uint32_t regs[2];
   register uint16_t *rxBufPtr = rx_buf;
@@ -1001,21 +1098,21 @@ START:
 }
 
 
-int tx_rx_parse()
+int IRAM_ATTR tx_rx_parse()
 {
   tx_rx();
   return parse_rx_buf();
 }
 
 
-void tx_repack_send() // SOF
+void IRAM_ATTR tx_repack_send() // SOF
 {
   tx_buf_repack();
   tx_buf_send();
 }
 
 
-void tx_buf_store_push_addr(uint8_t cmd, uint8_t addr, uint8_t eop)
+void IRAM_ATTR tx_buf_store_push_addr(uint8_t cmd, uint8_t addr, uint8_t eop)
 {
   tx_buf_store_push_msb(T_START, 8);
   tx_buf_store_push_msb(cmd, 8);//setup
@@ -1026,7 +1123,7 @@ void tx_buf_store_push_addr(uint8_t cmd, uint8_t addr, uint8_t eop)
 }
 
 
-void tx_buf_store_push_short_cmd(uint8_t cmd)
+void IRAM_ATTR tx_buf_store_push_short_cmd(uint8_t cmd)
 {
   tx_buf_store_push_msb(T_START, 8);
   tx_buf_store_push_msb(cmd, 8);//setup
@@ -1035,7 +1132,7 @@ void tx_buf_store_push_short_cmd(uint8_t cmd)
 }
 
 
-void tx_buf_store_push_cmd(uint8_t cmd, uint8_t bmReqType, uint8_t bmReq, uint16_t wVal, uint16_t wIdx, uint16_t wLen)
+void IRAM_ATTR tx_buf_store_push_cmd(uint8_t cmd, uint8_t bmReqType, uint8_t bmReq, uint16_t wVal, uint16_t wIdx, uint16_t wLen)
 {
   tx_buf_store_push_msb(T_START, 8);
   tx_buf_store_push_msb(cmd, 8);//setup
@@ -1053,7 +1150,7 @@ uint8_t ack_buf[0x20];
 int ack_buf_cnt = 0;
 
 
-void tx_send_ack()
+void IRAM_ATTR tx_send_ack()
 {
   tx_buf_cnt = 0;
   if( ack_buf_cnt == 0 ) {
@@ -1070,7 +1167,7 @@ void tx_send_ack()
 }
 
 
-void usb_dev_state_fsm()
+void IRAM_ATTR usb_dev_state_fsm()
 {
   decoded_rx_buf_clear();
 
@@ -1079,10 +1176,13 @@ void usb_dev_state_fsm()
     current->wires_last_state = GPIOReadIn() >> 8;
     if( current->wires_last_state == current->m_one) { // low speed
       hid_device_connected = true;
+      current->is_connected = true;
     } else if( current->wires_last_state == current->p_one) { // high speed
       hid_device_connected = true;
+      current->is_connected = true;
     } else if( current->wires_last_state == 0x00) { // not connected
       hid_device_connected = false;
+      current->is_connected = false;
     } else if( current->wires_last_state == (current->m_one + current->p_one) ) {
       // ?
     }
@@ -1336,7 +1436,7 @@ void usb_dev_state_fsm()
 }
 
 
-void usb_phy_rx( uint8_t cmd, uint8_t addr, uint8_t eop, uint8_t dataCmd, uint8_t bmReqType, uint8_t bmReq, uint16_t wVal, uint16_t wIdx, uint16_t wLen, uint16_t waitForBytes)
+void IRAM_ATTR usb_phy_rx( uint8_t cmd, uint8_t addr, uint8_t eop, uint8_t dataCmd, uint8_t bmReqType, uint8_t bmReq, uint16_t wVal, uint16_t wIdx, uint16_t wLen, uint16_t waitForBytes)
 {
   current->rq.cmd       = cmd;
   current->rq.addr      = addr;
@@ -1355,7 +1455,7 @@ void usb_phy_rx( uint8_t cmd, uint8_t addr, uint8_t eop, uint8_t dataCmd, uint8_
 }
 
 
-void usb_phy_tx( uint8_t cmd, uint8_t addr, uint8_t eop, uint8_t dataCmd, uint8_t bmReqType, uint8_t bmReq, uint16_t wVal, uint16_t wIdx, uint16_t wLen, uint16_t txL1Bytes, uint8_t* data)
+void IRAM_ATTR usb_phy_tx( uint8_t cmd, uint8_t addr, uint8_t eop, uint8_t dataCmd, uint8_t bmReqType, uint8_t bmReq, uint16_t wVal, uint16_t wIdx, uint16_t wLen, uint16_t txL1Bytes, uint8_t* data)
 {
   current->rq.cmd       = cmd;
   current->rq.addr      = addr;
@@ -1376,7 +1476,7 @@ void usb_phy_tx( uint8_t cmd, uint8_t addr, uint8_t eop, uint8_t dataCmd, uint8_
 }
 
 
-void usb_phy_rx_in(uint8_t cmd, uint8_t addr, uint8_t eop, uint16_t waitForBytes)
+void IRAM_ATTR usb_phy_rx_in(uint8_t cmd, uint8_t addr, uint8_t eop, uint16_t waitForBytes)
 {
   current->rq.cmd  = cmd;
   current->rq.addr = addr;
@@ -1390,9 +1490,10 @@ void usb_phy_rx_in(uint8_t cmd, uint8_t addr, uint8_t eop, uint16_t waitForBytes
 
 
 
-void usb_phy_pkt_fsm()
+bool IRAM_ATTR usb_phy_pkt_fsm()
 {
-  if(!current->bComplete) return;
+  if(!current->bComplete) return false;
+  bool ret = false;
   current->bComplete = 0;
 
   if( current->fsm_state == NOT_ATTACHED/*0*/ ) {
@@ -1405,17 +1506,17 @@ void usb_phy_pkt_fsm()
       current->cmd_timeout = 100 + current->selfNum * 73;
       current->cb_cmd    = CB_WAIT0;
       current->fsm_state = POWERED;
-    } else {
-      current->fsm_state = NOT_ATTACHED;
-      current->cb_cmd    = CB_CHECK;
+      return false;
     }
+    current->fsm_state = NOT_ATTACHED;
+    current->cb_cmd    = CB_CHECK;
   } else if( current->fsm_state == POWERED/*2*/ ) {
     current->cb_cmd    = CB_RESET;
     current->fsm_state = DEFAULT;
   } else if( current->fsm_state == DEFAULT/*3*/ ) {
     current->cb_cmd    = CB_POWER;
-    current->fsm_state = ADDRESS;
-  } else if( current->fsm_state == ADDRESS/*4*/ ) {
+    current->fsm_state = SET_ADDRESS;
+  } else if( current->fsm_state == SET_ADDRESS/*4*/ ) {
     usb_phy_rx(T_SETUP, ZERO_USB_ADDRESS, 0b0000, T_DATA0, 0x80, 0x6, 0x0100, 0x0000, 0x0012, 0x0012);
     current->fsm_state = PARSE_CONFIG;
   } else if( current->fsm_state == PARSE_CONFIG/*5*/ ) {
@@ -1425,7 +1526,7 @@ void usb_phy_pkt_fsm()
     } else {
       if( current->max_report_errors <= 0 ) {
         current->fsm_state = NOT_ATTACHED;
-        return;
+        return false;
       }
     }
     usb_phy_rx(T_SETUP, ZERO_USB_ADDRESS, 0b0000, T_DATA0, 0x00, 0x5, 0x0000+ASSIGNED_USB_ADDRESS, 0x0000, 0x0000, 0x0000);
@@ -1445,7 +1546,7 @@ void usb_phy_pkt_fsm()
       current->fsm_state = POST_ATTACHED;
     } else {
       current->fsm_state = NOT_ATTACHED;
-      return;
+      return false;
     }
   } else if( current->fsm_state == POST_ATTACHED/*9*/ ) {
     if( current->acc_decoded_resp_counter == current->configDesc.wLength ) {
@@ -1453,11 +1554,11 @@ void usb_phy_pkt_fsm()
       current->desc_buf_len = current->acc_decoded_resp_counter;
       memcpy(current->desc_buf, current->acc_decoded_resp, current->desc_buf_len);
       current->fsm_state = DEV_CONFIG;
-    } else {
-      current->cmd_timeout = 5;
-      current->cb_cmd      = CB_WAIT1;
-      current->fsm_state   = PARSE_CONFIG2;
+      return false; // ready to parse descriptor
     }
+    current->cmd_timeout = 5;
+    current->cb_cmd      = CB_WAIT1;
+    current->fsm_state   = PARSE_CONFIG2;
   } else if( current->fsm_state == DEV_CONFIG/*97*/ ) { // DEV_CONFIG
     usb_phy_rx(T_SETUP, ASSIGNED_USB_ADDRESS, 0b0000, T_DATA0, 0x00, 0x9, 0x0001, 0x0000, 0x0000, 0x0000);
     current->fsm_state = IFACE_CONFIG;
@@ -1477,20 +1578,20 @@ void usb_phy_pkt_fsm()
      current->fsm_state = MSG_IFACE0;
   } else if( current->fsm_state == MSG_IFACE0/*101*/ ) { // MSG_IFACE0
     if( current->acc_decoded_resp_counter >= 1 ) {
-      xQueueSendHIDMsg( 1, current->selfNum * 4 + 0 );
+      ret = xQueueSendHIDMsg( current, 1, current->selfNum * 4 + 0 );
       if( onLedBlinkCb ) onLedBlinkCb(1);
     }
     if( current->edpCnt >=2 ) {
       usb_phy_rx_in(T_IN,  ASSIGNED_USB_ADDRESS, 2, 8);
       current->fsm_state  = MSG_IFACE1;
-    } else {
-      current->cmd_timeout = 3;
-      current->cb_cmd     = CB_WAIT1;
-      current->fsm_state  = GO_SETFLAGS;
+      return ret;
     }
+    current->cmd_timeout = 3;
+    current->cb_cmd     = CB_WAIT1;
+    current->fsm_state  = GO_SETFLAGS;
   } else if( current->fsm_state == MSG_IFACE1/*102*/ ) { // MSG_IFACE1
     if( current->acc_decoded_resp_counter >= 1 ) {
-      xQueueSendHIDMsg( 2, current->selfNum * 4 + 1 );
+      ret = xQueueSendHIDMsg( current, 2, current->selfNum * 4 + 1 );
       if( onLedBlinkCb ) onLedBlinkCb(1);
     }
     current->cmd_timeout = 2;
@@ -1501,7 +1602,7 @@ void usb_phy_pkt_fsm()
     current->cb_cmd      = CB_WAIT1;
     if( current->wires_last_state != current->m_one ) {
       current->fsm_state = NOT_ATTACHED;
-      return;
+      return false;
     }
     current->fsm_state   = SET_FLAGS;
   } else {
@@ -1509,6 +1610,7 @@ void usb_phy_pkt_fsm()
     current->cb_cmd      = CB_WAIT1;
     current->fsm_state   = NOT_ATTACHED;
   }
+  return ret;
 }
 
 
@@ -1606,7 +1708,7 @@ int checkPins(int portnum, int dp, int dm)
 
 
 
-float testDelay6(int cpu_delay, float freq_MHz)
+float IRAM_ATTR testDelay6(int cpu_delay, float freq_MHz)
 {
   // 6 bits must take 4.0 uSec
   const float count_bits = 6.0f;
@@ -1633,7 +1735,7 @@ float testDelay6(int cpu_delay, float freq_MHz)
   float elapsed_6bits_avg = (elapsed * count_bits) / sbr;
 
   //if( elapsed_6bits_avg > 3.5f && elapsed_6bits_avg < 4.5f  ) {
-    log_d("D#=%d, %lu bits in %04.1f uSec %f MHz  6 ticks in %.4f uS", cpu_delay, sbr, elapsed / freq_MHz, sbr * 1.0f / elapsed, elapsed_6bits_avg);
+    log_d("D#=%d, %lu bits in %04.1f uSec %f MHz  6 USB ticks in %.4f uS", cpu_delay, sbr, elapsed / freq_MHz, sbr * 1.0f / elapsed, elapsed_6bits_avg);
   //}
 
   return elapsed_6bits_avg;
@@ -1649,20 +1751,20 @@ void setupGPIO( int pin )
   // gpio_set_direction( pin , GPIO_MODE_INPUT);
   // gpio_pulldown_en( pin );
   // or ...
-  // esp_rom_gpio_pad_select_gpio( pin );
-  // gpio_reset_pin( pin );
-  // gpio_set_direction(pin, GPIO_MODE_INPUT_OUTPUT);
-  // gpio_set_pull_mode(pin, GPIO_PULLDOWN_ONLY);
-  // or ...
+  esp_rom_gpio_pad_select_gpio( pin );
   gpio_reset_pin( pin );
-  gpio_config_t io_conf = {
-    .pin_bit_mask = 1ull << pin,
-    .mode         = GPIO_MODE_INPUT_OUTPUT, // GPIO_MODE_INPUT_OUTPUT_OD,
-    .pull_up_en   = GPIO_PULLUP_DISABLE,
-    .pull_down_en = GPIO_PULLDOWN_ENABLE,
-    .intr_type    = GPIO_INTR_DISABLE,
-  };
-  gpio_config(&io_conf);
+  gpio_set_direction(pin, GPIO_MODE_INPUT_OUTPUT);
+  gpio_set_pull_mode(pin, GPIO_PULLDOWN_ONLY);
+  // or ...
+  // gpio_reset_pin( pin );
+  // gpio_config_t io_conf = {
+  //   .pin_bit_mask = 1ull << pin,
+  //   .mode         = GPIO_MODE_INPUT_OUTPUT, // GPIO_MODE_INPUT_OUTPUT_OD,
+  //   .pull_up_en   = GPIO_PULLUP_DISABLE,
+  //   .pull_down_en = GPIO_PULLDOWN_ENABLE,
+  //   .intr_type    = GPIO_INTR_DISABLE,
+  // };
+  // gpio_config(&io_conf);
 }
 
 
@@ -1671,6 +1773,10 @@ int16_t skip_calibration_set_delay = -1;
 void usb_set_calibration_delay(uint8_t nops_idx)
 {
   skip_calibration_set_delay = nops_idx;
+}
+int16_t usb_get_calibration_delay()
+{
+  return skip_calibration_set_delay;
 }
 
 
@@ -1714,6 +1820,8 @@ int usb_host_setup_pins(usb_pins_config_t pins_config)
       setupGPIO( current->DM );
 
       // set preinit state
+      current->is_connected      = false;
+      current->was_connected     = false;
       current->flags_new         = 0x0;
       current->flags             = 0x0;
       current->in_data_flip_flop = 0;
@@ -1736,7 +1844,7 @@ int usb_host_setup_pins(usb_pins_config_t pins_config)
     initGPIOBundle();
   #endif
 
-  if( skip_calibration_set_delay >= 0 ) {
+  if( usb_get_calibration_delay() >= 0 ) {
     setCPUDelay( skip_calibration_set_delay );
     return enabled_ports_count;
   }
@@ -1748,9 +1856,9 @@ int usb_host_setup_pins(usb_pins_config_t pins_config)
 
     if( current->enabled == 0 ) {
       if( current->DP == -1 && current->DM == -1 ) {
-        printf( "USB#%d is disabled by user configuration\n", k );
+        log_i( "USB#%d is disabled by user configuration", k );
       } else {
-        printf( "USB#%d (pins %lu %lu) has errors and will be disabled !\n", k, current->DP, current->DM );
+        log_e( "USB#%d (pins %lu %lu) has errors and will be disabled !", k, current->DP, current->DM );
       }
       continue;
     }
@@ -1832,6 +1940,7 @@ int usb_host_setup_pins(usb_pins_config_t pins_config)
         error_margin
       );
       setCPUDelay( tx_1bit_cpudelay );
+      skip_calibration_set_delay = tx_1bit_cpudelay;
     }
 
   }
@@ -1955,14 +2064,29 @@ uint8_t usbGetFlags(int _usb_num)
 #endif
 
 
+portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 // USB Host loop: invoked from a 1MHz/1ms gptimer alarm callback
-void usb_host_loop()
+bool IRAM_ATTR usb_host_loop()
 {
+  //bool parse_desc[4] = {false,false,false,false};
+  bool task_awoken = false;
+  bool event_detected = false;
   for( int k = 0; k < NUM_USB; k++ ) {
     current = &usb_ports[k];
     if( current->enabled ) {
+
+      portENTER_CRITICAL(&mux);
       usb_dev_state_fsm(); // USB Device State Machine (Enumeration & Power)
-      usb_phy_pkt_fsm();   // Physical Layer & Packet State Machine (LS / FS)
+      //usb_phy_pkt_fsm(); // Physical Layer & Packet State Machine (LS / FS)
+      if( usb_phy_pkt_fsm() )
+        task_awoken = true;
+      portEXIT_CRITICAL(&mux);
+
+      if( current->fsm_state == DEV_CONFIG || current->is_connected != current->was_connected ) {
+        //parse_desc[k] = true;
+        event_detected = true;
+      }
+
       #ifdef DEBUG_ALL // capture states/acks/nacks + buff sample
         if( current->selfNum != 0 || debug_buffer_full > 0 ) // only capture port 0
           goto _next;
@@ -1991,38 +2115,55 @@ void usb_host_loop()
       usb_host_loop_count++;
     }
   }
+
+  if( event_detected ) {
+    for( int k = 0; k < NUM_USB; k++ ) {
+      if( !usb_ports[k].enabled )
+        continue;
+      if( usb_ports[k].fsm_state == DEV_CONFIG ) { // new descriptors
+        if( xQueueSendMsgRef((ush_q_msg_t){ .port=k, .type=USH_DISCOVER }) )
+          task_awoken = true;
+      }
+      if( usb_ports[k].is_connected != usb_ports[k].was_connected ) { // plug/unplug event
+        if( xQueueSendMsgRef((ush_q_msg_t){ .port=k, .type=USH_PLUG_UNPLUG, .len = usb_ports[k].is_connected ? 1 : 0 }) )
+          task_awoken = true;
+        usb_ports[k].was_connected = usb_ports[k].is_connected;
+      }
+    }
+  }
+
+  return task_awoken;
 }
 
 
 // HID loop: called from main task loop.
 // Handles descriptors callbacks and device mount/unmount.
-void ush_hid_loop()
+
+void IRAM_ATTR usb_dev_parse_descriptors(uint8_t portNum, ush_callbacks_t* cb)
 {
-  static int cntl = 0;
-  cntl++;
-  int ref = cntl%NUM_USB;
-  sUsbCont_t * port = &usb_ports[ref];
-  if(!port->enabled) return;
+  if( !cb )
+    return;
 
-  //debug_port(port, 20);
+  sUsbCont_t* port = &usb_ports[portNum];
 
-  if( port->ufPrintDesc == 0 ) { // not a descriptor, maybe a connect or disconnect event?
-    static bool connected[4] = { false, false, false, false };
-    if( hid_device_connected != connected[ref] ) { // state change
-      connected[ref] = hid_device_connected;
-      if( ! hid_device_connected ) { // track disconnect (connect is already tracked outside this loop)
-        xQueueSendMsg((ush_q_msg_t){ .port=ref, .type=USH_DISCONNECT });
-        #ifdef DEBUG_ALL
-          printf("USB#%d disconnected\n", ref);
-          port->nacks = port->acks = 0;
-        #endif
+  if(!port->enabled)
+    return;
+
+  int ref = port->selfNum;
+
+  if( port->ufPrintDesc == 0 ) { // no descriptor yet, maybe a connect or disconnect event?
+    if( !port->is_connected ) { // shouldn't happen unless enumeration storm occured, better fail fast
+      if( port->was_connected ) {
+        port->was_connected = false;
+        if( cb->onDisconnect ) cb->onDisconnect( ref );
       }
+      return;
     }
   }
 
   if( port->ufPrintDesc & 1 ) { // device detected?
     port->ufPrintDesc &= ~1ull;
-    xQueueSendMsg((ush_q_msg_t){ .port = port->selfNum, .type = USH_DEV_DESC, .devDesc = port->devDesc });
+    if( cb->onDeviceDetect ) cb->onDeviceDetect( ref, &port->devDesc );
   }
 
   if( port->ufPrintDesc & 2 ) { // packet is a descriptor, forward to 4
@@ -2039,11 +2180,6 @@ void ush_hid_loop()
 
     port->edpCnt = 0; // reset count before enumeration
 
-    sCfgDesc cfgDesc;
-    sIntfDesc ifaceDesc;
-    sHIDDesc hidDesc;
-    sEPDesc edpDesc;
-
     while( pos < port->desc_buf_len - 2 ) {
 
       uint8_t len  = port->desc_buf[pos];
@@ -2054,23 +2190,18 @@ void ush_hid_loop()
       }
 
       if( pos + len <= port->desc_buf_len ) {
-
         if( type == 0x2 ) { // Config Descriptor
           cfgCount++;
-          memcpy(&cfgDesc, &port->desc_buf[pos], len);
-          xQueueSendMsg((ush_q_msg_t){ .port=ref, .type=USH_CFG_DESC, .cfgCnt=cfgCount, .len=len, .cfgDesc=cfgDesc});
+          if( cb->onConfigDescriptor ) cb->onConfigDescriptor( ref, cfgCount, &port->desc_buf[pos], len );
         } else if( type == 0x4 ) { // Interface Descriptor
           sIntfCount++;
-          memcpy(&ifaceDesc, &port->desc_buf[pos], len);
-          xQueueSendMsg((ush_q_msg_t){ .port=ref, .type=USH_IFACE_DESC, .cfgCnt=cfgCount, .intfCnt=sIntfCount, .len=len, .ifaceDesc=ifaceDesc });
+          if( cb->onInterfaceDescriptor ) cb->onInterfaceDescriptor(ref, cfgCount, sIntfCount, &port->desc_buf[pos], len);
         } else if( type == 0x21 ) { // iInterface (HID Device Descriptor)
           hidCount++;
-          memcpy(&hidDesc, &port->desc_buf[pos], len);
-          xQueueSendMsg((ush_q_msg_t){ .port=ref, .type=USH_HIDDEV_DESC, .cfgCnt=cfgCount, .intfCnt=sIntfCount, .hidCnt=hidCount, .len=len, .hidDesc=hidDesc });
+          if( cb->onDeviceDescriptor ) cb->onDeviceDescriptor(ref, cfgCount, sIntfCount, hidCount, &port->desc_buf[pos], len);
         } else if(type == 0x5) { // EndPoint Descriptor
           port->edpCnt++;
-          memcpy(&edpDesc, &port->desc_buf[pos], len);
-          xQueueSendMsg((ush_q_msg_t){ .port=ref, .type=USH_EDP_DESC, .cfgCnt=cfgCount, .intfCnt=sIntfCount, .hidCnt=hidCount, .epdCnt=port->edpCnt, .len=len, .edpDesc=edpDesc });
+          if( cb->onEndpointDescriptor )  cb->onEndpointDescriptor(ref, cfgCount, port->edpCnt, &port->desc_buf[pos], len);
         }
         #ifdef DEBUG_ALL
         else {
