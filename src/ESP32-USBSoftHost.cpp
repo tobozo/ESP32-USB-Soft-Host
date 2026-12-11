@@ -314,7 +314,7 @@ void USB_SOFT_HOST::HIDTask(void *arg)
           if( cb.onPlug ) cb.onPlug(msg.port);
         break;
         case USH_DISCOVER: // device detected
-          usb_dev_parse_descriptors(msg.port, &cb);
+          usb_process_port_events(msg.port, &cb);
         break;
         case USH_HID_MSG: // keypress, release, mouse move, etc, max 64 bytes of data
           if( cb.onInterfaceData) cb.onInterfaceData(msg.port, msg.intfCnt, msg.epdCnt, msg.hidMsg);

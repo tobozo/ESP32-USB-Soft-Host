@@ -94,38 +94,38 @@
 \*/
 
 
-#define T_START      0b00000001
-#define T_ACK        0b01001011
-#define T_NACK       0b01011010
-#define T_SOF        0b10100101
-#define T_SETUP      0b10110100
-#define T_DATA0      0b11000011
-#define T_DATA1      0b11010010
-#define T_DATA2      0b11100001
-#define T_OUT        0b10000111
-#define T_IN         0b10010110
+#define USB_SYNC_BYTE     0b00000001
+#define USB_PID_ACK       0b01001011
+#define USB_PID_NAK       0b01011010
+#define USB_PID_SOF       0b10100101
+#define USB_PID_SETUP     0b10110100
+#define USB_PID_DATA0     0b11000011
+#define USB_PID_DATA1     0b11010010
+#define USB_PID_DATA2     0b11100001
+#define USB_PID_OUT       0b10000111
+#define USB_PID_IN        0b10010110
 
-#define T_ERR        0b00111100
-#define T_PRE        0b00111100
-#define T_NYET       0b01101001
-#define T_STALL      0b01111000
+#define T_ERR             0b00111100
+#define USB_PID_PRE       0b00111100
+#define USB_PID_NYET      0b01101001
+#define USB_PID_STALL     0b01111000
 
 // local non std
-#define T_NEED_ACK   0b01111011
-#define T_CHK_ERR    0b01111111
+#define USB_RX_VALID_DATA 0b01111011
+#define USB_RX_CRC_ERR    0b01111111
 
-#define USB_LS_K  0
-#define USB_LS_J  1
-#define USB_LS_S  2
+#define USB_LINE_K   0
+#define USB_LINE_J   1
+#define USB_LINE_SE0 2
 
 //most counters- uint_8t :  so  prevents overflow...
 
 #define DEF_BUFF_SIZE 0x100
 
 // somethins short like ACK
-#define SHORT_NO_DATA 36
-#define SHORT_NO_DATA_HALF 18   // SHORT_NO_DATA/2
-#define SHORT_NO_DATA_QUARTER 9 // SHORT_NO_DATA/4
+#define USB_HANDSHAKE_MAX_SAMPLES 36
+#define USB_HANDSHAKE_MIN_SAMPLES 18 // USB_HANDSHAKE_MAX_SAMPLES/2
+#define USB_NOISE_MAX_SAMPLES      9 // USB_HANDSHAKE_MAX_SAMPLES/4
 
 bool hid_device_connected = false;
 
@@ -145,66 +145,59 @@ const int rx_clk_delay_range = 1024;
 
 typedef struct
 {
-  uint8_t cmd;
-  uint8_t addr;
-  uint8_t eop;
+  uint8_t token_pid;
+  uint8_t dev_addr;
+  uint8_t endpoint;
 
-  uint8_t  dataCmd;
+  uint8_t  data_pid;
   uint8_t  bmReqType;
   uint8_t  bmReq;
   uint16_t wVal;
   uint16_t wIdx;
   uint16_t wLen;
-} Req;
+} usb_setup_req_t;
 
 
-
-enum DeviceState
+// High-Level Protocol State Machine
+enum usb_proto_state_t
 {
-  NOT_ATTACHED,
-  ATTACHED,
-  POWERED,
-  DEFAULT,
-  SET_ADDRESS,
-  PARSE_CONFIG, // get descriptor (device)
-  PARSE_CONFIG1,
-  PARSE_CONFIG2,
-  PARSE_CONFIG3,
-  POST_ATTACHED,
-
-  // RESET_COMPLETE,
-  // POWERED_COMPLETE,
-  // DEFAULT_COMPL,
-
-  DEV_CONFIG,
-  IFACE_CONFIG,
-  SET_FLAGS,
-  RX_READY,
-  MSG_IFACE0,
-  MSG_IFACE1,
-  GO_SETFLAGS,
-
+  USH_PROTO_DISCONNECTED,
+  USH_PROTO_ATTACHED,
+  USH_PROTO_RESETBUS,
+  USH_PROTO_POST_RST_DELAY,
+  USH_PROTO_REQ_DEV_DESC,
+  USH_PROTO_REQ_SET_ADDR,
+  USH_PROTO_WAIT_ADDR_SETTLE,
+  USH_PROTO_REQ_CFG_HDR,
+  USH_PROTO_REQ_CFG_FULL,
+  USH_PROTO_STORE_CFG_DESC,
+  USH_PROTO_SET_CONFIG,
+  USH_PROTO_SET_IDLE,
+  USH_PROTO_SET_REPORT,
+  USH_PROTO_POLL_EP1,
+  USH_PROTO_READEP1_POLLEP2,
+  USH_PROTO_READ_EP2,
+  USH_PROTO_CHECK_ALIVE,
 };
 
 
-
-enum CallbackCmd
+// Low-Level Bus/Packet State Machine
+enum usb_phy_cmd_t
 {
-  CB_CHECK,
-  CB_RESET,
-  CB_WAIT0,
-  CB_POWER,
-  CB_TICK,
-  CB_2,
-  CB_2Ack,
-  CB_3,
-  CB_4,
-  CB_5,
-  CB_6,
-  CB_7,
-  CB_8,
-  CB_9,
-  CB_WAIT1
+  USB_PHY_SENSE_LINES,
+  USB_PHY_RESET_START,
+  USB_PHY_WAIT_SILENT,
+  USB_PHY_DRIVE_J_STATE,
+  USB_PHY_KEEPALIVE,
+  USB_PHY_IN_POLL_DATA,
+  USB_PHY_IN_POLL_ACK,
+  USB_PHY_CTRL_OUT_SETUP,
+  USB_PHY_CTRL_OUT_DATA_STATUS,
+  USB_PHY_CTRL_IN_SETUP,
+  USB_PHY_CTRL_IN_DATA,
+  USB_PHY_CTRL_IN_DATA_ACK,
+  USB_PHY_CTRL_IN_STATUS,
+  USB_PHY_WAIT_KEEPALIVE
 };
 
 
@@ -214,28 +207,23 @@ enum CallbackCmd
   {
     switch(deviceState)
     {
-      case NOT_ATTACHED    : return "NOT_ATTACHED    "; break;
-      case ATTACHED        : return "ATTACHED        "; break;
-      case POWERED         : return "POWERED         "; break;
-      case DEFAULT         : return "DEFAULT         "; break;
-      case SET_ADDRESS     : return "SET_ADDRESS     "; break;
-      case PARSE_CONFIG    : return "PARSE_CONFIG    "; break;
-      case PARSE_CONFIG1   : return "PARSE_CONFIG1   "; break;
-      case PARSE_CONFIG2   : return "PARSE_CONFIG2   "; break;
-      case PARSE_CONFIG3   : return "PARSE_CONFIG3   "; break;
-      case POST_ATTACHED   : return "POST_ATTACHED   "; break;
-
-      // case RESET_COMPLETE  : return "RESET_COMPLETE  "; break;
-      // case POWERED_COMPLETE: return "POWERED_COMPLETE"; break;
-      // case DEFAULT_COMPL   : return "DEFAULT_COMPL   "; break;
-
-      case DEV_CONFIG      : return "DEV_CONFIG      "; break;
-      case IFACE_CONFIG    : return "IFACE_CONFIG    "; break;
-      case SET_FLAGS       : return "SET_FLAGS       "; break;
-      case RX_READY        : return "RX_READY        "; break;
-      case MSG_IFACE0      : return "MSG_IFACE0      "; break;
-      case MSG_IFACE1      : return "MSG_IFACE1      "; break;
-      case GO_SETFLAGS     : return "GO_SETFLAGS     "; break;
+      case USH_PROTO_DISCONNECTED     : return "DISCONNECTED    "; break;
+      case USH_PROTO_ATTACHED         : return "ATTACHED        "; break;
+      case USH_PROTO_RESETBUS         : return "RESETBUS        "; break;
+      case USH_PROTO_POST_RST_DELAY   : return "POST_RST_DELAY  "; break;
+      case USH_PROTO_REQ_DEV_DESC     : return "REQ_DEV_DESC    "; break;
+      case USH_PROTO_REQ_SET_ADDR     : return "REQ_SET_ADDR    "; break;
+      case USH_PROTO_WAIT_ADDR_SETTLE : return "WAIT_ADDR_SETTLE"; break;
+      case USH_PROTO_REQ_CFG_HDR      : return "REQ_CFG_HDR     "; break;
+      case USH_PROTO_REQ_CFG_FULL     : return "REQ_CFG_FULL    "; break;
+      case USH_PROTO_STORE_CFG_DESC   : return "STORE_CFG_DESC  "; break;
+      case USH_PROTO_SET_CONFIG       : return "SET_CONFIG      "; break;
+      case USH_PROTO_SET_IDLE         : return "SET_IDLE        "; break;
+      case USH_PROTO_SET_REPORT       : return "SET_REPORT      "; break;
+      case USH_PROTO_POLL_EP1         : return "POLL_EP1        "; break;
+      case USH_PROTO_READEP1_POLLEP2  : return "READEP1_POLLEP2 "; break;
+      case USH_PROTO_READ_EP2         : return "READ_EP2        "; break;
+      case USH_PROTO_CHECK_ALIVE      : return "CHECK_ALIVE     "; break;
 
     }
     static char default_state[18] = {0};
@@ -247,21 +235,20 @@ enum CallbackCmd
   {
     switch( callbackCmd )
     {
-      case CB_CHECK: return "CB_CHECK"; break;
-      case CB_RESET: return "CB_RESET"; break;
-      case CB_WAIT0: return "CB_WAIT0"; break;
-      case CB_POWER: return "CB_POWER"; break;
-      case CB_TICK : return "CB_TICK "; break;
-      case CB_2    : return "CB_2    "; break;
-      case CB_2Ack : return "CB_2Ack "; break;
-      case CB_3    : return "CB_3    "; break;
-      case CB_4    : return "CB_4    "; break;
-      case CB_5    : return "CB_5    "; break;
-      case CB_6    : return "CB_6    "; break;
-      case CB_7    : return "CB_7    "; break;
-      case CB_8    : return "CB_8    "; break;
-      case CB_9    : return "CB_9    "; break;
-      case CB_WAIT1: return "CB_WAIT1"; break;
+      case USB_PHY_SENSE_LINES         :  return "SENSE_LINES         "; break;
+      case USB_PHY_RESET_START         :  return "USB_PHY_RESET_START "; break;
+      case USB_PHY_WAIT_SILENT         :  return "WAIT_SILENT         "; break;
+      case USB_PHY_DRIVE_J_STATE       :  return "DRIVE_J_STATE       "; break;
+      case USB_PHY_KEEPALIVE           :  return "KEEPALIVE           "; break;
+      case USB_PHY_IN_POLL_DATA        :  return "IN_POLL_DATA        "; break;
+      case USB_PHY_IN_POLL_ACK         :  return "IN_POLL_ACK         "; break;
+      case USB_PHY_CTRL_OUT_SETUP      :  return "CTRL_OUT_SETUP      "; break;
+      case USB_PHY_CTRL_OUT_DATA_STATUS:  return "CTRL_OUT_DATA_STATUS"; break;
+      case USB_PHY_CTRL_IN_SETUP       :  return "CTRL_IN_SETUP       "; break;
+      case USB_PHY_CTRL_IN_DATA        :  return "CTRL_IN_DATA        "; break;
+      case USB_PHY_CTRL_IN_DATA_ACK    :  return "CTRL_IN_DATA_ACK    "; break;
+      case USB_PHY_CTRL_IN_STATUS      :  return "CTRL_IN_STATUS      "; break;
+      case USB_PHY_WAIT_KEEPALIVE      :  return "WAIT_KEEPALIVE      "; break;
     }
     return "CB_?????";
   }
@@ -269,71 +256,70 @@ enum CallbackCmd
 #endif
 
 
-//Req rq;
 typedef struct
 {
-  int enabled;
-  int selfNum;
-  int bundleNum;
-  int edpCnt;
-  int cnt;
+  int is_enabled;
+  int port_index;
+  int bundle_index;
+  int endpoint_count;
 
   bool is_connected;
   bool was_connected;
 
-  uint8_t flags_new;
-  uint8_t flags;
+  uint8_t pending_hid_leds;
+  uint8_t active_hid_leds;
 
-  gpio_num_t DP;
-  gpio_num_t DM;
+  gpio_num_t dp_pin;
+  gpio_num_t dm_pin;
 
   #if defined HAS_GPIO_FILTER
-    gpio_glitch_filter_handle_t dp_filter;
-    gpio_glitch_filter_handle_t dm_filter;
+    gpio_glitch_filter_handle_t dp_glitch_filter;
+    gpio_glitch_filter_handle_t dm_glitch_filter;
   #endif
 
-  uint32_t pinOffset;
+  uint32_t gpio_bank_offset;
 
-  int min_pin;
+  int base_pin;
   uint32_t in_mask;   // RD_MASK
   uint32_t in_offset; // RD_SHIFT
-  uint32_t out_ll_mask;
+  #if defined USE_DEDIC_GPIO
+    uint32_t bundle_out_mask;
+  #endif
   uint32_t dm_mask;
   uint32_t dp_mask;
 
-  uint16_t m_one;
-  uint16_t p_one;
+  uint16_t ls_j_mask;
+  uint16_t fs_j_mask;
 
+  volatile enum usb_phy_cmd_t phy_cmd;
+  volatile enum usb_proto_state_t proto_state;
+  volatile uint16_t line_state;
 
-  volatile enum CallbackCmd cb_cmd;
-  volatile enum DeviceState fsm_state;
-  volatile uint16_t wires_last_state;
+  sDevDesc device_desc;
+  sCfgDesc config_desc;
 
-  sDevDesc devDesc;
-  sCfgDesc configDesc;
+  usb_setup_req_t setup_req;
 
-  Req rq;
+  int nack_count;
+  int ack_count;
 
-  int nacks;
-  int acks;
+  uint8_t raw_desc_buf[DEF_BUFF_SIZE]; // 256 bytes
+  uint8_t raw_desc_len;
 
-  uint8_t desc_buf[DEF_BUFF_SIZE]; // 256 bytes
-  uint8_t desc_buf_len;
+  volatile int phy_step_done;
+  volatile int data_pid_toggle;
 
-  volatile int bComplete;
-  volatile int in_data_flip_flop;
+  int wait_ticks;
 
-  int cmd_timeout;
+  uint32_t desc_parse_flags;
+  int retries_left;
 
-  uint32_t ufPrintDesc;
-  int max_report_errors;
+  uint8_t rx_payload_buf[DEF_BUFF_SIZE];
+  uint8_t rx_payload_len;
 
-  uint8_t acc_decoded_resp[DEF_BUFF_SIZE];
-  uint8_t acc_decoded_resp_counter;
-
-  int rx_bytes_needed;
-  int txL1Bytes;
-  uint8_t txL1[DEF_BUFF_SIZE];
+  int rx_bytes_remaining;
+  int tx_payload_len;
+  uint8_t tx_payload_buf[DEF_BUFF_SIZE];
 
 } sUsbCont_t;
 
@@ -348,23 +334,22 @@ const usb_ops_t usb_ops[4][2] =
 };
 
 
-sUsbCont_t * current;
+sUsbCont_t * active_port;
 sUsbCont_t usb_ports[NUM_USB];
 
 // temporary used inside lowlevel
-volatile uint8_t rx_buf_bytes_cnt; // NRZI buffer
-DRAM_ATTR uint16_t rx_buf[DEF_BUFF_SIZE];
+volatile uint8_t raw_edge_count; // NRZI buffer
+DRAM_ATTR uint16_t raw_edge_buf[DEF_BUFF_SIZE];
 
-volatile uint8_t tx_bits_buf_store_cnt;
-//uint8_t tx_bits_buf_store[DEF_BUFF_SIZE];
-uint8_t* tx_bits_buf_store = (uint8_t*)&rx_buf[0];
+volatile uint8_t tx_unencoded_bit_count;
+uint8_t* tx_unencoded_bits = (uint8_t*)&raw_edge_buf[0];
 
-volatile uint8_t tx_buf_cnt;
-DRAM_ATTR uint8_t tx_buf[DEF_BUFF_SIZE];
+volatile uint8_t tx_line_state_count;
+DRAM_ATTR uint8_t tx_line_states[DEF_BUFF_SIZE];
 
-volatile uint8_t decoded_rx_buf_head;
-volatile uint8_t decoded_rx_buf_tail;
-DRAM_ATTR uint8_t decoded_rx_buf[DEF_BUFF_SIZE];
+volatile uint8_t rx_ring_head;
+volatile uint8_t rx_ring_tail;
+DRAM_ATTR uint8_t rx_ring_buf[DEF_BUFF_SIZE];
 // end temporary used inside lowlevel
 
 
@@ -380,22 +365,22 @@ bool IRAM_ATTR xQueueSendHIDMsg( sUsbCont_t* port, int ifaceCount, int ifaceId )
   static ush_q_msg_t msgStore[4] = { {0}, {0}, {0}, {0} };
   static sHIDMsg hidMsgStore[4]  = { {0}, {0}, {0}, {0} };
 
-  ush_q_msg_t *msg = &msgStore[port->selfNum];
-  sHIDMsg *hidMsg  = &hidMsgStore[port->selfNum];
+  ush_q_msg_t *msg = &msgStore[port->port_index];
+  sHIDMsg *hidMsg  = &hidMsgStore[port->port_index];
 
   *hidMsg = (sHIDMsg){
     .src  = ifaceId,
-    .len  = port->acc_decoded_resp_counter,
+    .len  = port->rx_payload_len,
     .data = {0}
   };
 
-  memcpy( hidMsg->data, port->acc_decoded_resp, hidMsg->len<64?hidMsg->len:64  );
+  memcpy( hidMsg->data, port->rx_payload_buf, hidMsg->len<64?hidMsg->len:64  );
 
   *msg = (ush_q_msg_t){
-    .port    = port->selfNum,
+    .port    = port->port_index,
     .type    = USH_HID_MSG,
     .intfCnt = ifaceCount,
-    .epdCnt  = port->edpCnt,
+    .epdCnt  = port->endpoint_count,
     .hidMsg  = hidMsg
   };
 
@@ -561,62 +546,35 @@ uint16_t IRAM_ATTR reverse_uint16(uint16_t j)
 }
 
 
-void xor_swap_uint32(uint32_t *x, uint32_t *y)
-{
-  if(x == y) return;
-  *x ^= *y;
-  *y ^= *x;
-  *x ^= *y;
-}
-
-void xor_swap_uint16(uint16_t *x, uint16_t *y)
-{
-  if(x == y) return;
-  *x ^= *y;
-  *y ^= *x;
-  *x ^= *y;
-}
-
-
 /**********************************************************************/
 
-#if CONFIG_IDF_TARGET_ESP32 || CONFIG_IDF_TARGET_ESP32S2 || CONFIG_IDF_TARGET_ESP32S3 // more than 31 pins, same GPIO layout
+/* 1. Bank 0 (Pins 0–31): Only the classic Xtensa chips omit `.val` on Bank 0 */
+#if CONFIG_IDF_TARGET_ESP32 || CONFIG_IDF_TARGET_ESP32S2 || CONFIG_IDF_TARGET_ESP32S3
 
-  #define GPIO_IN  GPIO.in
-  #define GPIO_IN1 GPIO.in1.val
-  #define GPIO_WRITE_LOW GPIO.out_w1tc
-  #define GPIO_WRITE_LOW1 GPIO.out1_w1tc.val
-  #define GPIO_WRITE_HIGH  GPIO.out_w1ts
-  #define GPIO_WRITE_HIGH1 GPIO.out1_w1ts.val
-  #define GPIO_DMODE_INPUT GPIO.enable_w1tc
-  #define GPIO_DMODE_INPUT1 GPIO.enable1_w1tc.val
-  #define GPIO_DMODE_OUTPUT  GPIO.enable_w1ts
-  #define GPIO_DMODE_OUTPUT1 GPIO.enable1_w1ts.val
+  #define GPIO_BANK0_READ        GPIO.in
+  #define GPIO_BANK0_SET_LOW     GPIO.out_w1tc
+  #define GPIO_BANK0_SET_HIGH    GPIO.out_w1ts
+  #define GPIO_BANK0_DIR_INPUT   GPIO.enable_w1tc
+  #define GPIO_BANK0_DIR_OUTPUT  GPIO.enable_w1ts
 
-#elif CONFIG_IDF_TARGET_ESP32P4
+#else /* All RISC-V & newer targets (C2, C3, C5, C6, H2, P4, etc.) */
 
-  #define GPIO_IN  GPIO.in.val
-  #define GPIO_IN1 GPIO.in1.val
-  #define GPIO_WRITE_LOW GPIO.out_w1tc.val
-  #define GPIO_WRITE_LOW1 GPIO.out1_w1tc.val
-  #define GPIO_WRITE_HIGH  GPIO.out_w1ts.val
-  #define GPIO_WRITE_HIGH1 GPIO.out1_w1ts.val
-  #define GPIO_DMODE_INPUT GPIO.enable_w1tc.val
-  #define GPIO_DMODE_INPUT1 GPIO.enable1_w1tc.val
-  #define GPIO_DMODE_OUTPUT  GPIO.enable_w1ts.val
-  #define GPIO_DMODE_OUTPUT1 GPIO.enable1_w1ts.val
+  #define GPIO_BANK0_READ        GPIO.in.val
+  #define GPIO_BANK0_SET_LOW     GPIO.out_w1tc.val
+  #define GPIO_BANK0_SET_HIGH    GPIO.out_w1ts.val
+  #define GPIO_BANK0_DIR_INPUT   GPIO.enable_w1tc.val
+  #define GPIO_BANK0_DIR_OUTPUT  GPIO.enable_w1ts.val
 
-#elif CONFIG_IDF_TARGET_ESP32C3 // only one gpio bank
+#endif
 
-  #define GPIO_IN  GPIO.in.val
-  #define GPIO_WRITE_LOW GPIO.out_w1tc.val
-  #define GPIO_WRITE_HIGH  GPIO.out_w1ts.val
-  #define GPIO_DMODE_INPUT GPIO.enable_w1tc.val
-  #define GPIO_DMODE_OUTPUT  GPIO.enable_w1ts.val
+/* 2. Bank 1 (Pins 32+): Automatically enabled for any chip with >32 pins (ESP32, S2, S3, P4, etc.) */
+#if SOC_GPIO_PIN_COUNT > 32
 
-#else
-
-  #error "GPIO Isn't mapped for this device"
+  #define GPIO_BANK1_READ        GPIO.in1.val
+  #define GPIO_BANK1_SET_LOW     GPIO.out1_w1tc.val
+  #define GPIO_BANK1_SET_HIGH    GPIO.out1_w1ts.val
+  #define GPIO_BANK1_DIR_INPUT   GPIO.enable1_w1tc.val
+  #define GPIO_BANK1_DIR_OUTPUT  GPIO.enable1_w1ts.val
 
 #endif
 
@@ -635,7 +593,9 @@ void xor_swap_uint16(uint16_t *x, uint16_t *y)
             | GPIO | dedic |  GPIO | dedic |
    ---------+------+-------+-------+-------|
   | ESP32   |  ✓   |  n/a  |   ✓   |  n/a  |
+  | ESP32C3 |  ✓   |   ✓   |   ✓   |   ✓   |
   | ESP32S3 |  ✓   |   ✓   |   ✓   |   ✓   |
+  | ESP32S2 |  ?   |   ?   |   ?   |   ?   |
   | ESP32P4 |  ✗   |   ✓   |   ✗   |   ✓   |
    ----------------------------------------
 
@@ -653,13 +613,13 @@ void xor_swap_uint16(uint16_t *x, uint16_t *y)
     // estimate pins count based on enabled ports
     size_t pins_count = 0;
     for( int i = 0; i < NUM_USB; i++ ) {
-      if( usb_ports[i].enabled ) {
-        if( usb_ports[i].DM < 0 || usb_ports[i].DP < 0 ) {
-          usb_ports[i].enabled = false;
+      if( usb_ports[i].is_enabled ) {
+        if( usb_ports[i].dm_pin < 0 || usb_ports[i].dp_pin < 0 ) {
+          usb_ports[i].is_enabled = false;
           continue;
         }
-        bundle_pins[pins_count]   = usb_ports[i].DM;
-        bundle_pins[pins_count+1] = usb_ports[i].DP;
+        bundle_pins[pins_count]   = usb_ports[i].dm_pin;
+        bundle_pins[pins_count+1] = usb_ports[i].dp_pin;
         pins_count += 2;
       }
     }
@@ -685,13 +645,13 @@ void xor_swap_uint16(uint16_t *x, uint16_t *y)
     dedic_gpio_get_in_mask(usb_bundle, &usb_bundle_in_mask);
     dedic_gpio_get_out_mask(usb_bundle, &usb_bundle_out_mask);
 
-    // precompute the out_ll_mask for each port
+    // precompute the bundle_out_mask for each port
     for( int i = 0; i < NUM_USB; i++ ) {
-      if( usb_ports[i].enabled ) {
-        usb_ports[i].out_ll_mask = usb_ports[i].in_mask << usb_bundle_out_offset;
+      if( usb_ports[i].is_enabled ) {
+        usb_ports[i].bundle_out_mask = usb_ports[i].in_mask << usb_bundle_out_offset;
         // Force OEN to be controlled by GPIO_ENABLE_W1TS/W1TC instead of the dedicated peripheral
-        GPIO.func_out_sel_cfg[usb_ports[i].DM].oen_sel = 1;
-        GPIO.func_out_sel_cfg[usb_ports[i].DP].oen_sel = 1;
+        GPIO.func_out_sel_cfg[usb_ports[i].dm_pin].oen_sel = 1;
+        GPIO.func_out_sel_cfg[usb_ports[i].dp_pin].oen_sel = 1;
       }
     }
 
@@ -703,7 +663,7 @@ void xor_swap_uint16(uint16_t *x, uint16_t *y)
   USH_STATIC IRAM_ATTR void ush_write_ll_dm_dp(sUsbCont_t* usb_port, uint32_t dm_value, uint32_t dp_value)
   {
     uint32_t bundle_sub_val = ( (dm_value==WRITE_HIGH ? usb_port->dm_mask : 0) | (dp_value==WRITE_HIGH ? usb_port->dp_mask : 0) );
-    dedic_gpio_cpu_ll_write_mask(usb_port->out_ll_mask, bundle_sub_val << usb_bundle_out_offset);
+    dedic_gpio_cpu_ll_write_mask(usb_port->bundle_out_mask, bundle_sub_val << usb_bundle_out_offset);
   }
 
 
@@ -711,23 +671,23 @@ void xor_swap_uint16(uint16_t *x, uint16_t *y)
   USH_STATIC int setDedicGPIOMasks(sUsbCont_t* usb_port)
   {
     static int active_port_idx = 0;
-    if( usb_port->DP == -1 || usb_port->DM == -1 ) {
-      log_e("Bad pinout on port %d", usb_port->selfNum);
+    if( usb_port->dp_pin == -1 || usb_port->dm_pin == -1 ) {
+      log_e("Bad pinout on port %d", usb_port->port_index);
       return -1;
     }
 
     uint32_t dm_pin_index = active_port_idx*2; // DM pin absolute index (in_offset) for this port in the bundle [0...6]
     uint32_t dp_pin_index = dm_pin_index + 1;
 
-    usb_port->pinOffset = 0;
-    usb_port->bundleNum = active_port_idx;
-    usb_port->min_pin   = dm_pin_index; // with dedic_gpio the first pin is always DM
-    usb_port->dm_mask   = 1ull << dm_pin_index;
-    usb_port->dp_mask   = 1ull << dp_pin_index;
-    usb_port->in_mask   = ( usb_port->dm_mask | usb_port->dp_mask );
-    usb_port->in_offset = active_port_idx*2;
-    usb_port->m_one     = 1ull << (dm_pin_index - usb_port->min_pin);
-    usb_port->p_one     = 1ull << (dp_pin_index - usb_port->min_pin);
+    usb_port->gpio_bank_offset = 0;
+    usb_port->bundle_index     = active_port_idx;
+    usb_port->base_pin         = dm_pin_index; // with dedic_gpio the first pin is always DM
+    usb_port->dm_mask          = 1ull << dm_pin_index;
+    usb_port->dp_mask          = 1ull << dp_pin_index;
+    usb_port->in_mask          = ( usb_port->dm_mask | usb_port->dp_mask );
+    usb_port->in_offset        = active_port_idx*2;
+    usb_port->ls_j_mask        = 1ull << (dm_pin_index - usb_port->base_pin);
+    usb_port->fs_j_mask        = 1ull << (dp_pin_index - usb_port->base_pin);
 
     return active_port_idx++;
   }
@@ -740,19 +700,19 @@ USH_STATIC int setGPIOMasks(sUsbCont_t* usb_port)
 {
   static int active_port_idx = 0;
 
-  if( usb_port->DP == -1 || usb_port->DM == -1 ) {
-    log_e("Bad pinout on port %d", usb_port->selfNum);
+  if( usb_port->dp_pin == -1 || usb_port->dm_pin == -1 ) {
+    log_e("Bad pinout on port %d", usb_port->port_index);
     return -1;
   }
-  usb_port->pinOffset = usb_port->DP >= 32 ? 32 : 0;
-  usb_port->bundleNum = active_port_idx;
-  usb_port->min_pin   = (usb_port->DP < usb_port->DM) ? usb_port->DP : usb_port->DM;
-  usb_port->dm_mask   = 1ull << (usb_port->DM - usb_port->pinOffset);
-  usb_port->dp_mask   = 1ull << (usb_port->DP - usb_port->pinOffset);
-  usb_port->in_mask   = ( usb_port->dm_mask | usb_port->dp_mask );
-  usb_port->in_offset = usb_port->min_pin - usb_port->pinOffset;
-  usb_port->m_one     = 1ull << (usb_port->DM - usb_port->min_pin);
-  usb_port->p_one     = 1ull << (usb_port->DP - usb_port->min_pin);
+  usb_port->gpio_bank_offset = usb_port->dp_pin >= 32 ? 32 : 0;
+  usb_port->bundle_index     = active_port_idx;
+  usb_port->base_pin         = (usb_port->dp_pin < usb_port->dm_pin) ? usb_port->dp_pin : usb_port->dm_pin;
+  usb_port->dm_mask          = 1ull << (usb_port->dm_pin - usb_port->gpio_bank_offset);
+  usb_port->dp_mask          = 1ull << (usb_port->dp_pin - usb_port->gpio_bank_offset);
+  usb_port->in_mask          = ( usb_port->dm_mask | usb_port->dp_mask );
+  usb_port->in_offset        = usb_port->base_pin - usb_port->gpio_bank_offset;
+  usb_port->ls_j_mask        = 1ull << (usb_port->dm_pin - usb_port->base_pin);
+  usb_port->fs_j_mask        = 1ull << (usb_port->dp_pin - usb_port->base_pin);
 
   return active_port_idx++;
 }
@@ -764,18 +724,18 @@ USH_STATIC IRAM_ATTR void ush_write_op(const usb_ops_t op, uint32_t pin, uint32_
   {
     case WRITE_HIGH:
       if( pin < 32 )
-        GPIO_WRITE_HIGH = shifted_val;
-      #if SOC_GPIO_PIN_COUNT > 31
+        GPIO_BANK0_SET_HIGH = shifted_val;
+      #if SOC_GPIO_PIN_COUNT > 32
       else if( pin < SOC_GPIO_PIN_COUNT )
-        GPIO_WRITE_HIGH1 = shifted_val;
+        GPIO_BANK1_SET_HIGH = shifted_val;
       #endif
     break;
     case WRITE_LOW:
       if( pin < 32 )
-        GPIO_WRITE_LOW = shifted_val;
-      #if SOC_GPIO_PIN_COUNT > 31
+        GPIO_BANK0_SET_LOW = shifted_val;
+      #if SOC_GPIO_PIN_COUNT > 32
       else if( pin < SOC_GPIO_PIN_COUNT )
-        GPIO_WRITE_LOW1 = shifted_val;
+        GPIO_BANK1_SET_LOW = shifted_val;
       #endif
     break;
     default: printf("Bad ops id: %d\n", op);
@@ -792,8 +752,8 @@ USH_STATIC IRAM_ATTR void ush_write_ops(sUsbCont_t* usb_port, int opid)
   #if defined USE_DEDIC_GPIO
     ush_write_ll_dm_dp(usb_port, usb_ops[opid][0], usb_ops[opid][1]);
   #else
-    ush_write_op(usb_ops[opid][0], usb_port->DM, 1ull << usb_port->DM/*usb_port->dm_mask*/);
-    ush_write_op(usb_ops[opid][1], usb_port->DP, 1ull << usb_port->DP/*usb_port->dp_mask*/);
+    ush_write_op(usb_ops[opid][0], usb_port->dm_pin, 1ull << usb_port->dm_pin/*usb_port->dm_mask*/);
+    ush_write_op(usb_ops[opid][1], usb_port->dp_pin, 1ull << usb_port->dp_pin/*usb_port->dp_mask*/);
   #endif
 }
 
@@ -801,10 +761,10 @@ USH_STATIC IRAM_ATTR void ush_write_ops(sUsbCont_t* usb_port, int opid)
 USH_STATIC IRAM_ATTR void GPIOWriteLow(uint32_t pin)
 {
   if( pin < 32 )
-    GPIO_WRITE_LOW = (1ull << pin);
-  #if SOC_GPIO_PIN_COUNT > 31
+    GPIO_BANK0_SET_LOW = (1ull << pin);
+  #if SOC_GPIO_PIN_COUNT > 32
   else if( pin < SOC_GPIO_PIN_COUNT )
-    GPIO_WRITE_LOW1 = (1ull << (pin - 32));
+    GPIO_BANK1_SET_LOW = (1ull << (pin - 32));
   #endif
 }
 
@@ -812,10 +772,10 @@ USH_STATIC IRAM_ATTR void GPIOWriteLow(uint32_t pin)
 USH_STATIC IRAM_ATTR void GPIOWriteHigh(uint32_t pin)
 {
   if( pin < 32 )
-    GPIO_WRITE_HIGH = (1ull << pin);
-  #if SOC_GPIO_PIN_COUNT > 31
+    GPIO_BANK0_SET_HIGH = (1ull << pin);
+  #if SOC_GPIO_PIN_COUNT > 32
   else if( pin < SOC_GPIO_PIN_COUNT )
-    GPIO_WRITE_HIGH1 = (1ull << (pin - 32));
+    GPIO_BANK1_SET_HIGH = (1ull << (pin - 32));
   #endif
 }
 
@@ -823,10 +783,10 @@ USH_STATIC IRAM_ATTR void GPIOWriteHigh(uint32_t pin)
 USH_STATIC IRAM_ATTR void setDMHighDPLow() // when in output mode
 {
   #if defined USE_DEDIC_GPIO
-    ush_write_ll_dm_dp(current, 1, 0);
+    ush_write_ll_dm_dp(active_port, 1, 0);
   #else
-    GPIOWriteHigh(current->DM);
-    GPIOWriteLow(current->DP);
+    GPIOWriteHigh(active_port->dm_pin);
+    GPIOWriteLow(active_port->dp_pin);
   #endif
 }
 
@@ -834,37 +794,37 @@ USH_STATIC IRAM_ATTR void setDMHighDPLow() // when in output mode
 USH_STATIC IRAM_ATTR void setDMLowDPLow() // when in output mode
 {
   #if defined USE_DEDIC_GPIO
-    ush_write_ll_dm_dp(current, 0, 0);
+    ush_write_ll_dm_dp(active_port, 0, 0);
   #else
-    GPIOWriteLow(current->DM);
-    GPIOWriteLow(current->DP);
+    GPIOWriteLow(active_port->dm_pin);
+    GPIOWriteLow(active_port->dp_pin);
   #endif
 }
 
 
 USH_STATIC IRAM_ATTR void setGPIOModeInput()
 {
-  PIN_INPUT_ENABLE(GPIO_PIN_MUX_REG[current->DP]);
-  PIN_INPUT_ENABLE(GPIO_PIN_MUX_REG[current->DM]);
-  if( current->DP < 32 && current->DM < 32 )
-    GPIO_DMODE_INPUT = /*current->in_mask; //*/ (1ull << current->DP) | (1ull << current->DM);
-  #if SOC_GPIO_PIN_COUNT > 31
-  else if( current->DP < SOC_GPIO_PIN_COUNT && current->DM < SOC_GPIO_PIN_COUNT )
-    GPIO_DMODE_INPUT1 = /*current->in_mask;//*/ (1ull << (current->DP - 32)) | (1ull << (current->DM - 32));
+  PIN_INPUT_ENABLE(GPIO_PIN_MUX_REG[active_port->dp_pin]);
+  PIN_INPUT_ENABLE(GPIO_PIN_MUX_REG[active_port->dm_pin]);
+  if( active_port->dp_pin < 32 && active_port->dm_pin < 32 )
+    GPIO_BANK0_DIR_INPUT = /*active_port->in_mask; //*/ (1ull << active_port->dp_pin) | (1ull << active_port->dm_pin);
+  #if SOC_GPIO_PIN_COUNT > 32
+  else if( active_port->dp_pin < SOC_GPIO_PIN_COUNT && active_port->dm_pin < SOC_GPIO_PIN_COUNT )
+    GPIO_BANK1_DIR_INPUT = /*active_port->in_mask;//*/ (1ull << (active_port->dp_pin - 32)) | (1ull << (active_port->dm_pin - 32));
   #endif
 }
 
 
 USH_STATIC IRAM_ATTR void setGPIOModeOutput()
 {
-  if( current->DP < 32 && current->DM <32 )
-    GPIO_DMODE_OUTPUT = /*current->in_mask;//*/ (1ull << (current->DP)) | (1ull << (current->DM));
-  #if SOC_GPIO_PIN_COUNT > 31
-  else if( current->DP < SOC_GPIO_PIN_COUNT && current->DM < SOC_GPIO_PIN_COUNT )
-    GPIO_DMODE_OUTPUT1 = /*current->in_mask;//*/ (1ull << (current->DP - 32)) | (1ull << (current->DM - 32));
+  if( active_port->dp_pin < 32 && active_port->dm_pin <32 )
+    GPIO_BANK0_DIR_OUTPUT = /*active_port->in_mask;//*/ (1ull << (active_port->dp_pin)) | (1ull << (active_port->dm_pin));
+  #if SOC_GPIO_PIN_COUNT > 32
+  else if( active_port->dp_pin < SOC_GPIO_PIN_COUNT && active_port->dm_pin < SOC_GPIO_PIN_COUNT )
+    GPIO_BANK1_DIR_OUTPUT = /*active_port->in_mask;//*/ (1ull << (active_port->dp_pin - 32)) | (1ull << (active_port->dm_pin - 32));
   #endif
-  PIN_INPUT_DISABLE(GPIO_PIN_MUX_REG[current->DP]);
-  PIN_INPUT_DISABLE(GPIO_PIN_MUX_REG[current->DM]);
+  PIN_INPUT_DISABLE(GPIO_PIN_MUX_REG[active_port->dp_pin]);
+  PIN_INPUT_DISABLE(GPIO_PIN_MUX_REG[active_port->dm_pin]);
 }
 
 
@@ -873,15 +833,15 @@ USH_STATIC IRAM_ATTR uint32_t GPIOReadIn()
   #if defined USE_DEDIC_GPIO
     uint32_t raw_in = dedic_gpio_cpu_ll_read_in();
     // Shift down to align with the bundle and mask out the other pins
-    uint32_t dm_dp_val = (raw_in >> usb_bundle_in_offset) & current->in_mask;
-    return (( dm_dp_val << 8 ) >> current->in_offset);
+    uint32_t dm_dp_val = (raw_in >> usb_bundle_in_offset) & active_port->in_mask;
+    return (( dm_dp_val << 8 ) >> active_port->in_offset);
   #else
-    #if SOC_GPIO_PIN_COUNT > 31
-    if( current->pinOffset > 0 )
-      return ( ((GPIO_IN1 & current->in_mask) << 8) >> current->in_offset );
+    #if SOC_GPIO_PIN_COUNT > 32
+    if( active_port->gpio_bank_offset > 0 )
+      return ( ((GPIO_BANK1_READ & active_port->in_mask) << 8) >> active_port->in_offset );
     else
     #endif
-      return ( ((GPIO_IN & current->in_mask) << 8) >> current->in_offset );
+      return ( ((GPIO_BANK0_READ & active_port->in_mask) << 8) >> active_port->in_offset );
   #endif
 }
 
@@ -895,56 +855,56 @@ USH_STATIC IRAM_ATTR uint32_t GPIOReadIn()
 
 void IRAM_ATTR reset_tx_buf_count()
 {
-  tx_buf_cnt = 0;
+  tx_line_state_count = 0;
 }
 
 
-void IRAM_ATTR decoded_rx_buf_clear()
+void IRAM_ATTR rx_ring_buf_clear()
 {
-  decoded_rx_buf_tail = decoded_rx_buf_head;
+  rx_ring_tail = rx_ring_head;
 }
 
 
-void IRAM_ATTR decoded_rx_buf_put(uint8_t val)
+void IRAM_ATTR rx_ring_buf_put(uint8_t val)
 {
-  decoded_rx_buf[decoded_rx_buf_head] = val;
-  decoded_rx_buf_head++;
+  rx_ring_buf[rx_ring_head] = val;
+  rx_ring_head++;
 }
 
 
-uint8_t IRAM_ATTR decoded_rx_buf_get()
+uint8_t IRAM_ATTR rx_ring_buf_get()
 {
-  return decoded_rx_buf[decoded_rx_buf_tail++];
+  return rx_ring_buf[rx_ring_tail++];
 }
 
 
-uint8_t IRAM_ATTR decoded_rx_buf_size()
+uint8_t IRAM_ATTR rx_ring_buf_size()
 {
-  return (uint8_t )(decoded_rx_buf_head-decoded_rx_buf_tail);
+  return (uint8_t )(rx_ring_head-rx_ring_tail);
 }
 
 
-uint8_t IRAM_ATTR tx_buf_store_crc5()
+uint8_t IRAM_ATTR usb_calc_crc5()
 {
   const uint8_t crcb = 0b00101;
   uint8_t rem = 0b11111;
 
-  for (int k = 16; k < tx_bits_buf_store_cnt; k++) {
+  for (int k = 16; k < tx_unencoded_bit_count; k++) {
     // Creates 0xFF if XOR result is 1, or 0x00 if XOR result is 0 (zero branches)
-    uint8_t mask = -(((rem >> 4) ^ tx_bits_buf_store[k]) & 1);
+    uint8_t mask = -(((rem >> 4) ^ tx_unencoded_bits[k]) & 1);
     rem = ((rem << 1) ^ (crcb & mask)) & 0b11111;
   }
   return (~rem) & 0b11111;
 }
 
-uint32_t IRAM_ATTR tx_buf_store_crc16()
+uint32_t IRAM_ATTR usb_calc_crc16()
 {
   const uint32_t crcb = 0x8005; // 0b1000000000000101
   uint32_t rem = 0xFFFF;        // 0b1111111111111111
 
-  for (int k = 16; k < tx_bits_buf_store_cnt; k++) {
+  for (int k = 16; k < tx_unencoded_bit_count; k++) {
     // Creates 0xFFFFFFFF if XOR result is 1, or 0x00000000 if 0 (zero branches)
-    uint32_t mask = -(((rem >> 15) ^ tx_bits_buf_store[k]) & 1);
+    uint32_t mask = -(((rem >> 15) ^ tx_unencoded_bits[k]) & 1);
     rem = ((rem << 1) ^ (crcb & mask)) & 0xFFFF;
   }
   return (~rem) & 0xFFFF;
@@ -952,69 +912,69 @@ uint32_t IRAM_ATTR tx_buf_store_crc16()
 
 
 
-void IRAM_ATTR tx_buf_store_push_bit(int bit)
+void IRAM_ATTR usb_tx_push_bit(int bit)
 {
-  tx_bits_buf_store[tx_bits_buf_store_cnt++] = bit;
+  tx_unencoded_bits[tx_unencoded_bit_count++] = bit;
 }
 
 
-void IRAM_ATTR tx_buf_store_push_msb(uint16_t msg, int N)
+void IRAM_ATTR usb_tx_push_bits_msb(uint16_t msg, int N)
 {
   for( int k=0; k < N; k++ ) {
-    tx_buf_store_push_bit( msg & (1 << (N - 1 - k)) ? 1 : 0 );
+    usb_tx_push_bit( msg & (1 << (N - 1 - k)) ? 1 : 0 );
   }
 }
 
 
-void IRAM_ATTR tx_buf_store_push_lsb(uint16_t msg, int N)
+void IRAM_ATTR usb_tx_push_bits_lsb(uint16_t msg, int N)
 {
   for( int k=0; k < N; k++ ) {
-    tx_buf_store_push_bit( msg & (1 << (k)) ? 1 : 0 );
+    usb_tx_push_bit( msg & (1 << (k)) ? 1 : 0 );
   }
 }
 
 
-void IRAM_ATTR tx_buf_repack()
+void IRAM_ATTR usb_tx_encode_nrzi()
 {
-  int last = USB_LS_J;
+  int last = USB_LINE_J;
   int cntOnes = 0;
-  tx_buf[tx_buf_cnt++] = USB_LS_J;
-  for( int k=0; k < tx_bits_buf_store_cnt; k++ ) {
-    if( tx_bits_buf_store[k] == 0 ) {
-      if( last == USB_LS_J || last == USB_LS_S ) {
-        last = USB_LS_K;
+  tx_line_states[tx_line_state_count++] = USB_LINE_J;
+  for( int k=0; k < tx_unencoded_bit_count; k++ ) {
+    if( tx_unencoded_bits[k] == 0 ) {
+      if( last == USB_LINE_J || last == USB_LINE_SE0 ) {
+        last = USB_LINE_K;
       } else {
-        last = USB_LS_J;
+        last = USB_LINE_J;
       }
       cntOnes = 0;
-    } else if( tx_bits_buf_store[k] == 1 ) {
+    } else if( tx_unencoded_bits[k] == 1 ) {
       cntOnes++;
       if( cntOnes == 6 ) {
-        tx_buf[tx_buf_cnt] = last;
-        tx_buf_cnt++;
-        if( last == USB_LS_J ) {
-          last = USB_LS_K;
+        tx_line_states[tx_line_state_count] = last;
+        tx_line_state_count++;
+        if( last == USB_LINE_J ) {
+          last = USB_LINE_K;
         } else {
-          last = USB_LS_J;
+          last = USB_LINE_J;
         }
         cntOnes = 0;
       }
-      if( last == USB_LS_S ) {
-        last = USB_LS_J;
+      if( last == USB_LINE_SE0 ) {
+        last = USB_LINE_J;
       }
     }
-    tx_buf[tx_buf_cnt++] = last;
+    tx_line_states[tx_line_state_count++] = last;
   }
 
-  tx_buf[tx_buf_cnt++] = USB_LS_S;
-  tx_buf[tx_buf_cnt++] = USB_LS_S;
+  tx_line_states[tx_line_state_count++] = USB_LINE_SE0;
+  tx_line_states[tx_line_state_count++] = USB_LINE_SE0;
 
-  tx_buf[tx_buf_cnt++] = USB_LS_J;
-  tx_buf[tx_buf_cnt++] = USB_LS_J;
-  tx_buf[tx_buf_cnt++] = USB_LS_J;
-  tx_buf[tx_buf_cnt++] = USB_LS_J;
+  tx_line_states[tx_line_state_count++] = USB_LINE_J;
+  tx_line_states[tx_line_state_count++] = USB_LINE_J;
+  tx_line_states[tx_line_state_count++] = USB_LINE_J;
+  tx_line_states[tx_line_state_count++] = USB_LINE_J;
 
-  tx_bits_buf_store_cnt = 0;
+  tx_unencoded_bit_count = 0;
 }
 
 
@@ -1025,10 +985,10 @@ uint16_t last_debug_buff[DEF_BUFF_SIZE];
 #endif
 
 
-int IRAM_ATTR parse_rx_buf()
+int IRAM_ATTR usb_rx_decode_nrzi()
 {
 
-  if( ! rx_buf_bytes_cnt )
+  if( ! raw_edge_count )
     return 0;
 
   uint32_t   crcb;
@@ -1041,19 +1001,19 @@ int IRAM_ATTR parse_rx_buf()
   int  cntOnes = 0;
 
   int terr  = 0;
-  uint8_t  current_res = 0xfe;
-  uint16_t prev = rx_buf[0];
+  uint8_t  active_port_res = 0xfe;
+  uint16_t prev = raw_edge_buf[0];
   int      start = -1;
-  uint8_t  prev_smb = current->m_one;
+  uint8_t  prev_smb = active_port->ls_j_mask;
   #ifdef DEBUG_ALL
-    debug_buff[0] = rx_buf_bytes_cnt;
+    debug_buff[0] = raw_edge_count;
     uint8_t rcnt = 1;
-    debug_buff[rx_buf_bytes_cnt] = 0xff;
+    debug_buff[raw_edge_count] = 0xff;
   #endif
-  for( int i = 1; i < rx_buf_bytes_cnt; i++ ) {
+  for( int i = 1; i < raw_edge_count; i++ ) {
     //define 2.5
-    uint16_t curr = (prev & 0xff00) + (((rx_buf[i] - prev)) & 0xff);
-    prev          = rx_buf[i];
+    uint16_t curr = (prev & 0xff00) + (((raw_edge_buf[i] - prev)) & 0xff);
+    prev          = raw_edge_buf[i];
 
     uint8_t smb = curr>>8;
     int tm = (curr & 0xff);
@@ -1070,34 +1030,34 @@ int IRAM_ATTR parse_rx_buf()
 
         if( prev_smb != smb ) {
           if( cntOnes != 6 ) {
-            current_res = current_res * 2 + 0;
+            active_port_res = active_port_res * 2 + 0;
           } else {
             incc = 0;
           }
           cntOnes = 0;
         } else {
-          current_res = current_res * 2 + 1;
+          active_port_res = active_port_res * 2 + 1;
           cntOnes++;
         }
         if( start >= 0 ) {
           start+=incc;
         }
-        if( current_res == 0x1 && start < 0 ) {
+        if( active_port_res == 0x1 && start < 0 ) {
           start = 0;
         }
         if( (start & 0x7) == 0 && incc) {
           if(start==8) {
-            res = current_res;
+            res = active_port_res;
           }
           #ifdef DEBUG_ALL
-            debug_buff[rcnt++] = current_res;
+            debug_buff[rcnt++] = active_port_res;
           #endif
-          decoded_rx_buf_put(current_res);
+          rx_ring_buf_put(active_port_res);
           if( start > 8 ) {
             for( int bt = 0; bt < 8; bt++ ) {
               int rb = (rem >> 15) & 1;
               rem    = (rem << 1)  & 0b1111111111111111;
-              if( rb ^ ((current_res >> (7 - bt)) & 1)) {
+              if( rb ^ ((active_port_res >> (7 - bt)) & 1)) {
                 rem ^= crcb;
               }
             }
@@ -1116,9 +1076,9 @@ int IRAM_ATTR parse_rx_buf()
     return res;
   }
   if( rem == 0x800d ) {
-    return  T_NEED_ACK;
+    return  USB_RX_VALID_DATA;
   } else {
-    return  T_CHK_ERR;
+    return  USB_RX_CRC_ERR;
   }
 }
 
@@ -1127,9 +1087,9 @@ void IRAM_ATTR tx_buf_send()
 {
   uint8_t k;
   setGPIOModeOutput();
-  for( k = 0; k < tx_buf_cnt; k++ ) {
+  for( k = 0; k < tx_line_state_count; k++ ) {
     cpuDelay();
-    ush_write_ops(current, tx_buf[k]);
+    ush_write_ops(active_port, tx_line_states[k]);
   }
   reset_tx_buf_count();
   setGPIOModeInput();
@@ -1146,7 +1106,7 @@ uint8_t IRAM_ATTR cpu_get_cycle_count_8d8(void)
 void IRAM_ATTR tx_rx()
 {
   register uint32_t regs[2];
-  register uint16_t *rxBufPtr = rx_buf;
+  register uint16_t *rxBufPtr = raw_edge_buf;
 
   tx_buf_send();
 
@@ -1161,55 +1121,55 @@ START:
       if( regs[1] != regs[0] ) goto START;
     }
   }
-  rx_buf_bytes_cnt = rxBufPtr - rx_buf;
+  raw_edge_count = rxBufPtr - raw_edge_buf;
 }
 
 
 int IRAM_ATTR tx_rx_parse()
 {
   tx_rx();
-  return parse_rx_buf();
+  return usb_rx_decode_nrzi();
 }
 
 
-void IRAM_ATTR tx_repack_send() // SOF
+void IRAM_ATTR usb_tx_send_keepalive() // SOF
 {
-  tx_buf_repack();
+  usb_tx_encode_nrzi();
   tx_buf_send();
 }
 
 
-void IRAM_ATTR tx_buf_store_push_addr(uint8_t cmd, uint8_t addr, uint8_t eop)
+void IRAM_ATTR usb_tx_build_token(uint8_t cmd, uint8_t addr, uint8_t edp)
 {
-  tx_buf_store_push_msb(T_START, 8);
-  tx_buf_store_push_msb(cmd, 8);//setup
-  tx_buf_store_push_lsb(addr, 7);
-  tx_buf_store_push_lsb(eop, 4);
-  tx_buf_store_push_msb(tx_buf_store_crc5(), 5);
-  tx_buf_repack();
+  usb_tx_push_bits_msb(USB_SYNC_BYTE, 8);
+  usb_tx_push_bits_msb(cmd, 8);//setup
+  usb_tx_push_bits_lsb(addr, 7);
+  usb_tx_push_bits_lsb(edp, 4);
+  usb_tx_push_bits_msb(usb_calc_crc5(), 5);
+  usb_tx_encode_nrzi();
 }
 
 
-void IRAM_ATTR tx_buf_store_push_short_cmd(uint8_t cmd)
+void IRAM_ATTR usb_tx_build_zlp(uint8_t cmd)
 {
-  tx_buf_store_push_msb(T_START, 8);
-  tx_buf_store_push_msb(cmd, 8);//setup
-  tx_buf_store_push_msb(0, 16);
-  tx_buf_repack();
+  usb_tx_push_bits_msb(USB_SYNC_BYTE, 8);
+  usb_tx_push_bits_msb(cmd, 8);//setup
+  usb_tx_push_bits_msb(0, 16);
+  usb_tx_encode_nrzi();
 }
 
 
-void IRAM_ATTR tx_buf_store_push_cmd(uint8_t cmd, uint8_t bmReqType, uint8_t bmReq, uint16_t wVal, uint16_t wIdx, uint16_t wLen)
+void IRAM_ATTR usb_tx_build_setup_data(uint8_t cmd, uint8_t bmReqType, uint8_t bmReq, uint16_t wVal, uint16_t wIdx, uint16_t wLen)
 {
-  tx_buf_store_push_msb(T_START, 8);
-  tx_buf_store_push_msb(cmd, 8);//setup
-  tx_buf_store_push_lsb(bmReqType, 8);
-  tx_buf_store_push_lsb(bmReq, 8);
-  tx_buf_store_push_lsb(wVal, 16);
-  tx_buf_store_push_lsb(wIdx, 16);
-  tx_buf_store_push_lsb(wLen, 16);
-  tx_buf_store_push_msb(tx_buf_store_crc16(), 16);
-  tx_buf_repack();
+  usb_tx_push_bits_msb(USB_SYNC_BYTE, 8);
+  usb_tx_push_bits_msb(cmd, 8);//setup
+  usb_tx_push_bits_lsb(bmReqType, 8);
+  usb_tx_push_bits_lsb(bmReq, 8);
+  usb_tx_push_bits_lsb(wVal, 16);
+  usb_tx_push_bits_lsb(wIdx, 16);
+  usb_tx_push_bits_lsb(wLen, 16);
+  usb_tx_push_bits_msb(usb_calc_crc16(), 16);
+  usb_tx_encode_nrzi();
 }
 
 
@@ -1219,463 +1179,463 @@ int ack_buf_cnt = 0;
 
 void IRAM_ATTR tx_send_ack()
 {
-  tx_buf_cnt = 0;
+  tx_line_state_count = 0;
   if( ack_buf_cnt == 0 ) {
-    tx_buf_store_push_msb(T_START, 8);
-    tx_buf_store_push_msb(T_ACK, 8);// ack
-    tx_buf_repack();
-    memcpy(ack_buf, tx_buf, tx_buf_cnt);
-    ack_buf_cnt = tx_buf_cnt;
+    usb_tx_push_bits_msb(USB_SYNC_BYTE, 8);
+    usb_tx_push_bits_msb(USB_PID_ACK, 8);// ack
+    usb_tx_encode_nrzi();
+    memcpy(ack_buf, tx_line_states, tx_line_state_count);
+    ack_buf_cnt = tx_line_state_count;
   } else {
-    memcpy(tx_buf, ack_buf, ack_buf_cnt);
-    tx_buf_cnt = ack_buf_cnt;
+    memcpy(tx_line_states, ack_buf, ack_buf_cnt);
+    tx_line_state_count = ack_buf_cnt;
   }
   tx_buf_send();
 }
 
 
-void IRAM_ATTR usb_dev_state_fsm()
+void IRAM_ATTR usb_phy_bus_fsm()
 {
-  decoded_rx_buf_clear();
+  rx_ring_buf_clear();
 
-  if( current->cb_cmd == CB_CHECK) {
+  if( active_port->phy_cmd == USB_PHY_SENSE_LINES) {
     setGPIOModeInput();
-    current->wires_last_state = GPIOReadIn() >> 8;
-    if( current->wires_last_state == current->m_one) { // low speed
+    active_port->line_state = GPIOReadIn() >> 8;
+    if( active_port->line_state == active_port->ls_j_mask) { // low speed
       hid_device_connected = true;
-      current->is_connected = true;
-    } else if( current->wires_last_state == current->p_one) { // high speed
+      active_port->is_connected = true;
+    } else if( active_port->line_state == active_port->fs_j_mask) { // high speed
       hid_device_connected = true;
-      current->is_connected = true;
-    } else if( current->wires_last_state == 0x00) { // not connected
+      active_port->is_connected = true;
+    } else if( active_port->line_state == 0x00) { // not connected
       hid_device_connected = false;
-      current->is_connected = false;
-    } else if( current->wires_last_state == (current->m_one + current->p_one) ) {
+      active_port->is_connected = false;
+    } else if( active_port->line_state == (active_port->ls_j_mask + active_port->fs_j_mask) ) {
       // ?
     }
-    current->bComplete = 1;
-  } else if( current->cb_cmd == CB_RESET ) {
-    tx_repack_send();
+    active_port->phy_step_done = 1;
+  } else if( active_port->phy_cmd == USB_PHY_RESET_START ) {
+    usb_tx_send_keepalive();
     tx_rx();
     setGPIOModeOutput();
     setDMLowDPLow();
-    current->cmd_timeout = 31;
-    current->cb_cmd     = CB_WAIT0;
-  } else if( current->cb_cmd == CB_WAIT0 ) {
-    if( current->cmd_timeout > 0) {
-      current->cmd_timeout--;
+    active_port->wait_ticks = 31;
+    active_port->phy_cmd    = USB_PHY_WAIT_SILENT;
+  } else if( active_port->phy_cmd == USB_PHY_WAIT_SILENT ) {
+    if( active_port->wait_ticks > 0) {
+      active_port->wait_ticks--;
     } else {
       //tx_rx();
-      current->bComplete = 1;
+      active_port->phy_step_done = 1;
     }
-  } else if( current->cb_cmd == CB_WAIT1 ) {
-    tx_repack_send();
-    if( current->cmd_timeout > 0 ) {
-      current->cmd_timeout--;
+  } else if( active_port->phy_cmd == USB_PHY_WAIT_KEEPALIVE ) {
+    usb_tx_send_keepalive();
+    if( active_port->wait_ticks > 0 ) {
+      active_port->wait_ticks--;
     } else {
       tx_rx();
-      current->wires_last_state = GPIOReadIn() >> 8;
-      current->bComplete = 1;
+      active_port->line_state = GPIOReadIn() >> 8;
+      active_port->phy_step_done = 1;
     }
-  } else if( current->cb_cmd == CB_POWER ) {
+  } else if( active_port->phy_cmd == USB_PHY_DRIVE_J_STATE ) {
     #ifdef TEST // for TEST
-      tx_repack_send();
+      usb_tx_send_keepalive();
       tx_rx_parse();
-      tx_repack_send();
-      tx_repack_send();
+      usb_tx_send_keepalive();
+      usb_tx_send_keepalive();
     #else
       setGPIOModeOutput();
       setDMHighDPLow();
       setGPIOModeInput();
-      current->cmd_timeout = 2;
-      current->cb_cmd = CB_WAIT1;
+      active_port->wait_ticks = 2;
+      active_port->phy_cmd = USB_PHY_WAIT_KEEPALIVE;
     #endif
-  } else if( current->cb_cmd == CB_TICK ) {
-    tx_repack_send();
-    current->bComplete = 1;
-  } else if( current->cb_cmd == CB_3 ) {
-    tx_repack_send();
-    tx_buf_store_push_addr( current->rq.cmd, current->rq.addr, current->rq.eop );
-    tx_buf_store_push_cmd(current->rq.dataCmd, current->rq.bmReqType, current->rq.bmReq, current->rq.wVal, current->rq.wIdx, current->rq.wLen);
+  } else if( active_port->phy_cmd == USB_PHY_KEEPALIVE ) {
+    usb_tx_send_keepalive();
+    active_port->phy_step_done = 1;
+  } else if( active_port->phy_cmd == USB_PHY_CTRL_OUT_SETUP ) {
+    usb_tx_send_keepalive();
+    usb_tx_build_token( active_port->setup_req.token_pid, active_port->setup_req.dev_addr, active_port->setup_req.endpoint );
+    usb_tx_build_setup_data(active_port->setup_req.data_pid, active_port->setup_req.bmReqType, active_port->setup_req.bmReq, active_port->setup_req.wVal, active_port->setup_req.wIdx, active_port->setup_req.wLen);
     int res = tx_rx_parse();
-    if( res == T_ACK ) {
-      current->cb_cmd=CB_4;
-      current->max_report_errors = 8;
+    if( res == USB_PID_ACK ) {
+      active_port->phy_cmd=USB_PHY_CTRL_OUT_DATA_STATUS;
+      active_port->retries_left = 8;
       return;
     } else {
-      current->max_report_errors--;
-      if( current->max_report_errors > 0 ) {
+      active_port->retries_left--;
+      if( active_port->retries_left > 0 ) {
         return;
       } else {
-        current->cb_cmd=CB_TICK;
-        current->bComplete = 1;
+        active_port->phy_cmd=USB_PHY_KEEPALIVE;
+        active_port->phy_step_done = 1;
       }
     }
-  } else if( current->cb_cmd == CB_4 ) {
-    tx_repack_send();
-    tx_buf_store_push_addr(T_OUT, current->rq.addr, current->rq.eop);
-    tx_buf_store_push_msb(T_START, 8);
-    tx_buf_store_push_msb(T_DATA1, 8);//setup
-    for( int k = 0; k < current->txL1Bytes; k++ ) {
-      tx_buf_store_push_lsb(current->txL1[k], 8);
+  } else if( active_port->phy_cmd == USB_PHY_CTRL_OUT_DATA_STATUS ) {
+    usb_tx_send_keepalive();
+    usb_tx_build_token(USB_PID_OUT, active_port->setup_req.dev_addr, active_port->setup_req.endpoint);
+    usb_tx_push_bits_msb(USB_SYNC_BYTE, 8);
+    usb_tx_push_bits_msb(USB_PID_DATA1, 8);//setup
+    for( int k = 0; k < active_port->tx_payload_len; k++ ) {
+      usb_tx_push_bits_lsb(active_port->tx_payload_buf[k], 8);
     }
-    tx_buf_store_push_msb(tx_buf_store_crc16(), 16);
-    tx_buf_repack();
+    usb_tx_push_bits_msb(usb_calc_crc16(), 16);
+    usb_tx_encode_nrzi();
     tx_rx();
-    tx_buf_store_push_addr(T_IN, current->rq.addr, current->rq.eop);
+    usb_tx_build_token(USB_PID_IN, active_port->setup_req.dev_addr, active_port->setup_req.endpoint);
     //setup
     tx_rx();
-    if( rx_buf_bytes_cnt < SHORT_NO_DATA &&  rx_buf_bytes_cnt > SHORT_NO_DATA_QUARTER ) {
+    if( raw_edge_count < USB_HANDSHAKE_MAX_SAMPLES &&  raw_edge_count > USB_NOISE_MAX_SAMPLES ) {
       tx_send_ack();
     } else {
-      current->max_report_errors--;
-      if( current->max_report_errors > 0 ) {
+      active_port->retries_left--;
+      if( active_port->retries_left > 0 ) {
         return;
       } else {
 
       }
     }
-    current->cb_cmd = CB_TICK;
-    current->bComplete = 1;
-  } else if( current->cb_cmd == CB_5 ) {
-    tx_repack_send();
-    tx_buf_store_push_addr(current->rq.cmd, current->rq.addr, current->rq.eop);
-    tx_buf_store_push_cmd(current->rq.dataCmd, current->rq.bmReqType, current->rq.bmReq, current->rq.wVal, current->rq.wIdx, current->rq.wLen);
+    active_port->phy_cmd = USB_PHY_KEEPALIVE;
+    active_port->phy_step_done = 1;
+  } else if( active_port->phy_cmd == USB_PHY_CTRL_IN_SETUP ) {
+    usb_tx_send_keepalive();
+    usb_tx_build_token(active_port->setup_req.token_pid, active_port->setup_req.dev_addr, active_port->setup_req.endpoint);
+    usb_tx_build_setup_data(active_port->setup_req.data_pid, active_port->setup_req.bmReqType, active_port->setup_req.bmReq, active_port->setup_req.wVal, active_port->setup_req.wIdx, active_port->setup_req.wLen);
     tx_rx();
 
-    int res = parse_rx_buf();
-    if( res == T_ACK ) {
-      current->cb_cmd = CB_6;
-      current->in_data_flip_flop = 1;
-      current->max_report_errors = 4;
-      current->acks++;
+    int res = usb_rx_decode_nrzi();
+    if( res == USB_PID_ACK ) {
+      active_port->phy_cmd = USB_PHY_CTRL_IN_DATA;
+      active_port->data_pid_toggle = 1;
+      active_port->retries_left = 4;
+      active_port->ack_count++;
       return;
     } else {
-      //tx_repack_send();
-      current->nacks ++;
-      current->max_report_errors--;
-      if( current->max_report_errors > 0 ) {
-        // current->cb_cmd = CB_TICK;
-        current->acc_decoded_resp_counter = 0;
+      //usb_tx_send_keepalive();
+      active_port->nack_count ++;
+      active_port->retries_left--;
+      if( active_port->retries_left > 0 ) {
+        // active_port->phy_cmd = USB_PHY_KEEPALIVE;
+        active_port->rx_payload_len = 0;
         return;
       } else {
-        current->cb_cmd = CB_TICK;
-        current->bComplete = 1;
+        active_port->phy_cmd = USB_PHY_KEEPALIVE;
+        active_port->phy_step_done = 1;
       }
     }
-  } else if( current->cb_cmd == CB_6 ) {
-    tx_repack_send();
-    tx_buf_store_push_addr(T_IN, current->rq.addr, current->rq.eop);
+  } else if( active_port->phy_cmd == USB_PHY_CTRL_IN_DATA ) {
+    usb_tx_send_keepalive();
+    usb_tx_build_token(USB_PID_IN, active_port->setup_req.dev_addr, active_port->setup_req.endpoint);
     //setup
     tx_rx();
     // if receive something ??
-    if( current->rx_bytes_needed == 0 && current->acc_decoded_resp_counter == 0 && rx_buf_bytes_cnt < SHORT_NO_DATA && rx_buf_bytes_cnt > SHORT_NO_DATA_QUARTER ) {
+    if( active_port->rx_bytes_remaining == 0 && active_port->rx_payload_len == 0 && raw_edge_count < USB_HANDSHAKE_MAX_SAMPLES && raw_edge_count > USB_NOISE_MAX_SAMPLES ) {
       tx_send_ack();
-      current->cb_cmd = CB_TICK;
-      current->bComplete =  1;
+      active_port->phy_cmd = USB_PHY_KEEPALIVE;
+      active_port->phy_step_done =  1;
       return;
     }
-    int res = parse_rx_buf();
-    if( res == T_NEED_ACK ) {
-      //tx_repack_send();
-      if( decoded_rx_buf_size() > 2 ) {
-        decoded_rx_buf_get();
-        uint8_t sval = decoded_rx_buf_get();
-        if( (current->in_data_flip_flop & 1) == 1 ) {
-          if( sval == T_DATA1 ) {
+    int res = usb_rx_decode_nrzi();
+    if( res == USB_RX_VALID_DATA ) {
+      //usb_tx_send_keepalive();
+      if( rx_ring_buf_size() > 2 ) {
+        rx_ring_buf_get();
+        uint8_t sval = rx_ring_buf_get();
+        if( (active_port->data_pid_toggle & 1) == 1 ) {
+          if( sval == USB_PID_DATA1 ) {
             // ?
           } else {
-            current->cb_cmd = CB_7;
+            active_port->phy_cmd = USB_PHY_CTRL_IN_DATA_ACK;
             return;
           }
         } else {
-          if( sval == T_DATA0 ) {
+          if( sval == USB_PID_DATA0 ) {
             // ?
           } else {
-            current->cb_cmd = CB_7;
+            active_port->phy_cmd = USB_PHY_CTRL_IN_DATA_ACK;
             return;
           }
         }
-        current->in_data_flip_flop++;
-        int bytes =decoded_rx_buf_size()-2;
+        active_port->data_pid_toggle++;
+        int bytes =rx_ring_buf_size()-2;
         for( int kk = 0; kk < bytes; kk++ ) {
-          current->acc_decoded_resp[current->acc_decoded_resp_counter] = reverse_uint8(decoded_rx_buf_get());
-          current->acc_decoded_resp_counter++;
-          current->rx_bytes_needed--;
+          active_port->rx_payload_buf[active_port->rx_payload_len] = reverse_uint8(rx_ring_buf_get());
+          active_port->rx_payload_len++;
+          active_port->rx_bytes_remaining--;
         }
 
         if( bytes <= 0 ) {
-          current->acc_decoded_resp_counter = 0;
-          current->rx_bytes_needed = 0;
-          current->cb_cmd = CB_TICK;
-          current->bComplete = 1;
+          active_port->rx_payload_len = 0;
+          active_port->rx_bytes_remaining = 0;
+          active_port->phy_cmd = USB_PHY_KEEPALIVE;
+          active_port->phy_step_done = 1;
         } else {
-          current->cb_cmd = CB_7;
+          active_port->phy_cmd = USB_PHY_CTRL_IN_DATA_ACK;
           return;
         }
       } else {
-        current->acc_decoded_resp_counter = 0;
-        current->rx_bytes_needed = 0;
-        current->cb_cmd = CB_TICK;
-        current->bComplete = 1;
+        active_port->rx_payload_len = 0;
+        active_port->rx_bytes_remaining = 0;
+        active_port->phy_cmd = USB_PHY_KEEPALIVE;
+        active_port->phy_step_done = 1;
         return;
       }
     } else {
-      current->max_report_errors--;
-      if( current->max_report_errors > 0 ) {
+      active_port->retries_left--;
+      if( active_port->retries_left > 0 ) {
         return;
       } else {
-        current->cb_cmd = CB_TICK;
-        current->bComplete = 1;
+        active_port->phy_cmd = USB_PHY_KEEPALIVE;
+        active_port->phy_step_done = 1;
       }
     }
-  } else if( current->cb_cmd == CB_7 ) {
-    tx_repack_send();
-    tx_buf_store_push_addr(T_IN, current->rq.addr, current->rq.eop);
+  } else if( active_port->phy_cmd == USB_PHY_CTRL_IN_DATA_ACK ) {
+    usb_tx_send_keepalive();
+    usb_tx_build_token(USB_PID_IN, active_port->setup_req.dev_addr, active_port->setup_req.endpoint);
     //setup
     tx_rx();
     tx_send_ack();
-    if( current->rx_bytes_needed > 0 ) {
-      current->cb_cmd = CB_6;
+    if( active_port->rx_bytes_remaining > 0 ) {
+      active_port->phy_cmd = USB_PHY_CTRL_IN_DATA;
       return;
     }
-    current->cb_cmd = CB_8;
-  } else if( current->cb_cmd == CB_8 ) {
-    tx_repack_send();
-    tx_buf_store_push_addr(T_OUT, current->rq.addr, current->rq.eop);
-    tx_buf_store_push_short_cmd(T_DATA1);
+    active_port->phy_cmd = USB_PHY_CTRL_IN_STATUS;
+  } else if( active_port->phy_cmd == USB_PHY_CTRL_IN_STATUS ) {
+    usb_tx_send_keepalive();
+    usb_tx_build_token(USB_PID_OUT, active_port->setup_req.dev_addr, active_port->setup_req.endpoint);
+    usb_tx_build_zlp(USB_PID_DATA1);
     tx_buf_send();
-    current->cb_cmd = CB_TICK;
-    current->bComplete = 1;
-  } else if( current->cb_cmd == CB_2Ack ) {
-    tx_repack_send();
-    tx_buf_store_push_addr(T_IN, current->rq.addr, current->rq.eop);
+    active_port->phy_cmd = USB_PHY_KEEPALIVE;
+    active_port->phy_step_done = 1;
+  } else if( active_port->phy_cmd == USB_PHY_IN_POLL_ACK ) {
+    usb_tx_send_keepalive();
+    usb_tx_build_token(USB_PID_IN, active_port->setup_req.dev_addr, active_port->setup_req.endpoint);
     //setup
     tx_rx();
-    if( rx_buf_bytes_cnt < SHORT_NO_DATA_HALF ) {
+    if( raw_edge_count < USB_HANDSHAKE_MIN_SAMPLES ) {
       // no data , seems NAK or something like this
-      current->cb_cmd = CB_TICK;
-      current->bComplete = 1;
+      active_port->phy_cmd = USB_PHY_KEEPALIVE;
+      active_port->phy_step_done = 1;
       return;
      }
     tx_send_ack();
-    current->cb_cmd = CB_TICK;
-    current->bComplete = 1;
-  } else if( current->cb_cmd == CB_2 ) {
-    tx_repack_send();
-    tx_buf_store_push_addr(T_IN, current->rq.addr, current->rq.eop);
+    active_port->phy_cmd = USB_PHY_KEEPALIVE;
+    active_port->phy_step_done = 1;
+  } else if( active_port->phy_cmd == USB_PHY_IN_POLL_DATA ) {
+    usb_tx_send_keepalive();
+    usb_tx_build_token(USB_PID_IN, active_port->setup_req.dev_addr, active_port->setup_req.endpoint);
     //setup
     tx_rx();
-    if( rx_buf_bytes_cnt < SHORT_NO_DATA_HALF ) {
+    if( raw_edge_count < USB_HANDSHAKE_MIN_SAMPLES ) {
       // no data , seems NAK or something like this
-      current->cb_cmd = CB_TICK;
-      current->bComplete = 1;
+      active_port->phy_cmd = USB_PHY_KEEPALIVE;
+      active_port->phy_step_done = 1;
       return;
     }
-    int res = parse_rx_buf();
-    if( res == T_NEED_ACK ) {
-      if( decoded_rx_buf_size() > 2 ) {
-        decoded_rx_buf_get();
-        decoded_rx_buf_get();
-        int bytes = decoded_rx_buf_size() - 2;
+    int res = usb_rx_decode_nrzi();
+    if( res == USB_RX_VALID_DATA ) {
+      if( rx_ring_buf_size() > 2 ) {
+        rx_ring_buf_get();
+        rx_ring_buf_get();
+        int bytes = rx_ring_buf_size() - 2;
         for( int kk = 0; kk < bytes; kk++ ) {
-          current->acc_decoded_resp[current->acc_decoded_resp_counter] = reverse_uint8(decoded_rx_buf_get());
-          current->acc_decoded_resp_counter++;
-          current->rx_bytes_needed--;
+          active_port->rx_payload_buf[active_port->rx_payload_len] = reverse_uint8(rx_ring_buf_get());
+          active_port->rx_payload_len++;
+          active_port->rx_bytes_remaining--;
         }
       }
-      current->rx_bytes_needed = 0;
-      current->cb_cmd = CB_2Ack;
+      active_port->rx_bytes_remaining = 0;
+      active_port->phy_cmd = USB_PHY_IN_POLL_ACK;
       return;
     } else {
-      current->max_report_errors--;
-      if( current->max_report_errors > 0 ) {
+      active_port->retries_left--;
+      if( active_port->retries_left > 0 ) {
         return;
       } else {
-        current->cb_cmd = CB_TICK;
-        current->bComplete = 1;
+        active_port->phy_cmd = USB_PHY_KEEPALIVE;
+        active_port->phy_step_done = 1;
       }
     }
-    current->cb_cmd = CB_TICK;
-    current->bComplete = 1;
-    current->rx_bytes_needed = 0;
+    active_port->phy_cmd = USB_PHY_KEEPALIVE;
+    active_port->phy_step_done = 1;
+    active_port->rx_bytes_remaining = 0;
   }
 }
 
 
-void IRAM_ATTR usb_phy_rx( uint8_t cmd, uint8_t addr, uint8_t eop, uint8_t dataCmd, uint8_t bmReqType, uint8_t bmReq, uint16_t wVal, uint16_t wIdx, uint16_t wLen, uint16_t waitForBytes)
+void IRAM_ATTR usb_phy_rx( uint8_t cmd, uint8_t addr, uint8_t edp, uint8_t data_pid, uint8_t bmReqType, uint8_t bmReq, uint16_t wVal, uint16_t wIdx, uint16_t wLen, uint16_t waitForBytes)
 {
-  current->rq.cmd       = cmd;
-  current->rq.addr      = addr;
-  current->rq.eop       = eop;
-  current->rq.dataCmd   = dataCmd;
-  current->rq.bmReqType = bmReqType;
-  current->rq.bmReq     = bmReq;
-  current->rq.wVal      = wVal;
-  current->rq.wIdx      = wIdx;
-  current->rq.wLen      = wLen;
+  active_port->setup_req.token_pid       = cmd;
+  active_port->setup_req.dev_addr      = addr;
+  active_port->setup_req.endpoint       = edp;
+  active_port->setup_req.data_pid   = data_pid;
+  active_port->setup_req.bmReqType = bmReqType;
+  active_port->setup_req.bmReq     = bmReq;
+  active_port->setup_req.wVal      = wVal;
+  active_port->setup_req.wIdx      = wIdx;
+  active_port->setup_req.wLen      = wLen;
 
-  current->max_report_errors = 4;
-  current->rx_bytes_needed = waitForBytes;
-  current->acc_decoded_resp_counter = 0;
-  current->cb_cmd = CB_5;
+  active_port->retries_left = 4;
+  active_port->rx_bytes_remaining = waitForBytes;
+  active_port->rx_payload_len = 0;
+  active_port->phy_cmd = USB_PHY_CTRL_IN_SETUP;
 }
 
 
-void IRAM_ATTR usb_phy_tx( uint8_t cmd, uint8_t addr, uint8_t eop, uint8_t dataCmd, uint8_t bmReqType, uint8_t bmReq, uint16_t wVal, uint16_t wIdx, uint16_t wLen, uint16_t txL1Bytes, uint8_t* data)
+void IRAM_ATTR usb_phy_tx( uint8_t cmd, uint8_t addr, uint8_t edp, uint8_t data_pid, uint8_t bmReqType, uint8_t bmReq, uint16_t wVal, uint16_t wIdx, uint16_t wLen, uint16_t tx_payload_len, uint8_t* data)
 {
-  current->rq.cmd       = cmd;
-  current->rq.addr      = addr;
-  current->rq.eop       = eop;
-  current->rq.dataCmd   = dataCmd;
-  current->rq.bmReqType = bmReqType;
-  current->rq.bmReq     = bmReq;
-  current->rq.wVal      = wVal;
-  current->rq.wIdx      = wIdx;
-  current->rq.wLen      = wLen;
-  current->txL1Bytes = txL1Bytes;
-  for( int k = 0; k < current->txL1Bytes; k++ ) {
-    current->txL1[k] = data[k];
+  active_port->setup_req.token_pid = cmd;
+  active_port->setup_req.dev_addr  = addr;
+  active_port->setup_req.endpoint  = edp;
+  active_port->setup_req.data_pid  = data_pid;
+  active_port->setup_req.bmReqType = bmReqType;
+  active_port->setup_req.bmReq     = bmReq;
+  active_port->setup_req.wVal      = wVal;
+  active_port->setup_req.wIdx      = wIdx;
+  active_port->setup_req.wLen      = wLen;
+  active_port->tx_payload_len = tx_payload_len;
+  for( int k = 0; k < active_port->tx_payload_len; k++ ) {
+    active_port->tx_payload_buf[k] = data[k];
   }
-  current->max_report_errors = 4;
-  current->acc_decoded_resp_counter = 0;
-  current->cb_cmd = CB_3;
+  active_port->retries_left        = 4;
+  active_port->rx_payload_len      = 0;
+  active_port->phy_cmd             = USB_PHY_CTRL_OUT_SETUP;
 }
 
 
-void IRAM_ATTR usb_phy_rx_in(uint8_t cmd, uint8_t addr, uint8_t eop, uint16_t waitForBytes)
+void IRAM_ATTR usb_phy_rx_in(uint8_t token_pid, uint8_t dev_addr, uint8_t edp, uint16_t rx_bytes_remaining)
 {
-  current->rq.cmd  = cmd;
-  current->rq.addr = addr;
-  current->rq.eop  = eop;
-  current->max_report_errors = 4;
-  current->rx_bytes_needed = waitForBytes;
-  current->acc_decoded_resp_counter    = 0;
-  current->cb_cmd = CB_2;
+  active_port->setup_req.token_pid = token_pid;
+  active_port->setup_req.dev_addr  = dev_addr;
+  active_port->setup_req.endpoint  = edp;
+  active_port->retries_left        = 4;
+  active_port->rx_bytes_remaining  = rx_bytes_remaining;
+  active_port->rx_payload_len      = 0;
+  active_port->phy_cmd             = USB_PHY_IN_POLL_DATA;
 }
 
 
 
 
-bool IRAM_ATTR usb_phy_pkt_fsm()
+bool IRAM_ATTR usb_proto_enum_fsm()
 {
-  if(!current->bComplete) return false;
+  if(!active_port->phy_step_done) return false;
   bool ret = false;
-  current->bComplete = 0;
+  active_port->phy_step_done = 0;
 
-  if( current->fsm_state == NOT_ATTACHED/*0*/ ) {
-    current->edpCnt = 0;
-    current->cb_cmd    = CB_CHECK;
-    current->fsm_state = ATTACHED;
+  if( active_port->proto_state == USH_PROTO_DISCONNECTED/*0*/ ) {
+    active_port->endpoint_count = 0;
+    active_port->phy_cmd     = USB_PHY_SENSE_LINES;
+    active_port->proto_state = USH_PROTO_ATTACHED;
   }
-  if( current->fsm_state == ATTACHED/*1*/ ) {
-    if( current->wires_last_state == current->m_one ) {
-      current->cmd_timeout = 100 + current->selfNum * 73;
-      current->cb_cmd    = CB_WAIT0;
-      current->fsm_state = POWERED;
+  if( active_port->proto_state == USH_PROTO_ATTACHED/*1*/ ) {
+    if( active_port->line_state == active_port->ls_j_mask ) {
+      active_port->wait_ticks  = 100 + active_port->port_index * 73;
+      active_port->phy_cmd     = USB_PHY_WAIT_SILENT;
+      active_port->proto_state = USH_PROTO_RESETBUS;
       return false;
     }
-    current->fsm_state = NOT_ATTACHED;
-    current->cb_cmd    = CB_CHECK;
-  } else if( current->fsm_state == POWERED/*2*/ ) {
-    current->cb_cmd    = CB_RESET;
-    current->fsm_state = DEFAULT;
-  } else if( current->fsm_state == DEFAULT/*3*/ ) {
-    current->cb_cmd    = CB_POWER;
-    current->fsm_state = SET_ADDRESS;
-  } else if( current->fsm_state == SET_ADDRESS/*4*/ ) {
-    usb_phy_rx(T_SETUP, ZERO_USB_ADDRESS, 0b0000, T_DATA0, 0x80, 0x6, 0x0100, 0x0000, 0x0012, 0x0012);
-    current->fsm_state = PARSE_CONFIG;
-  } else if( current->fsm_state == PARSE_CONFIG/*5*/ ) {
-    if( current->acc_decoded_resp_counter == 0x12 ) {
-      memcpy(&current->devDesc, current->acc_decoded_resp, 0x12);
-      current->ufPrintDesc |= 1;
+    active_port->proto_state = USH_PROTO_DISCONNECTED;
+    active_port->phy_cmd     = USB_PHY_SENSE_LINES;
+  } else if( active_port->proto_state == USH_PROTO_RESETBUS/*2*/ ) {
+    active_port->phy_cmd     = USB_PHY_RESET_START;
+    active_port->proto_state = USH_PROTO_POST_RST_DELAY;
+  } else if( active_port->proto_state == USH_PROTO_POST_RST_DELAY/*3*/ ) {
+    active_port->phy_cmd     = USB_PHY_DRIVE_J_STATE;
+    active_port->proto_state = USH_PROTO_REQ_DEV_DESC;
+  } else if( active_port->proto_state == USH_PROTO_REQ_DEV_DESC/*4*/ ) {
+    usb_phy_rx(USB_PID_SETUP, ZERO_USB_ADDRESS, 0b0000, USB_PID_DATA0, 0x80, 0x6, 0x0100, 0x0000, 0x0012, 0x0012);
+    active_port->proto_state = USH_PROTO_REQ_SET_ADDR;
+  } else if( active_port->proto_state == USH_PROTO_REQ_SET_ADDR/*5*/ ) {
+    if( active_port->rx_payload_len == 0x12 ) {
+      memcpy(&active_port->device_desc, active_port->rx_payload_buf, 0x12);
+      active_port->desc_parse_flags |= 1;
     } else {
-      if( current->max_report_errors <= 0 ) {
-        current->fsm_state = NOT_ATTACHED;
+      if( active_port->retries_left <= 0 ) {
+        active_port->proto_state = USH_PROTO_DISCONNECTED;
         return false;
       }
     }
-    usb_phy_rx(T_SETUP, ZERO_USB_ADDRESS, 0b0000, T_DATA0, 0x00, 0x5, 0x0000+ASSIGNED_USB_ADDRESS, 0x0000, 0x0000, 0x0000);
-    current->fsm_state = PARSE_CONFIG1;
-  } else if( current->fsm_state == PARSE_CONFIG1/*6*/ ) {
-    current->cmd_timeout = 5;
-    current->cb_cmd      = CB_WAIT1;
-    current->fsm_state   = PARSE_CONFIG2;
-  } else if( current->fsm_state == PARSE_CONFIG2/*7*/ ) {
-    usb_phy_rx(T_SETUP, ASSIGNED_USB_ADDRESS, 0b0000, T_DATA0, 0x80, 0x6, 0x0200, 0x0000, 0x0009, 0x0009);
-    current->fsm_state = PARSE_CONFIG3;
-  } else if( current->fsm_state == PARSE_CONFIG3/*8*/ ) {
-    if( current->acc_decoded_resp_counter == 0x9 ) {
-      memcpy(&current->configDesc, current->acc_decoded_resp, 0x9);
-      current->ufPrintDesc |= 2;
-      usb_phy_rx(T_SETUP, ASSIGNED_USB_ADDRESS, 0b0000, T_DATA0, 0x80, 0x6, 0x0200, 0x0000, current->configDesc.wLength, current->configDesc.wLength);
-      current->fsm_state = POST_ATTACHED;
+    usb_phy_rx(USB_PID_SETUP, ZERO_USB_ADDRESS, 0b0000, USB_PID_DATA0, 0x00, 0x5, 0x0000+ASSIGNED_USB_ADDRESS, 0x0000, 0x0000, 0x0000);
+    active_port->proto_state = USH_PROTO_WAIT_ADDR_SETTLE;
+  } else if( active_port->proto_state == USH_PROTO_WAIT_ADDR_SETTLE/*6*/ ) {
+    active_port->wait_ticks = 5;
+    active_port->phy_cmd     = USB_PHY_WAIT_KEEPALIVE;
+    active_port->proto_state = USH_PROTO_REQ_CFG_HDR;
+  } else if( active_port->proto_state == USH_PROTO_REQ_CFG_HDR/*7*/ ) {
+    usb_phy_rx(USB_PID_SETUP, ASSIGNED_USB_ADDRESS, 0b0000, USB_PID_DATA0, 0x80, 0x6, 0x0200, 0x0000, 0x0009, 0x0009);
+    active_port->proto_state = USH_PROTO_REQ_CFG_FULL;
+  } else if( active_port->proto_state == USH_PROTO_REQ_CFG_FULL/*8*/ ) {
+    if( active_port->rx_payload_len == 0x9 ) {
+      memcpy(&active_port->config_desc, active_port->rx_payload_buf, 0x9);
+      active_port->desc_parse_flags |= 2;
+      usb_phy_rx(USB_PID_SETUP, ASSIGNED_USB_ADDRESS, 0b0000, USB_PID_DATA0, 0x80, 0x6, 0x0200, 0x0000, active_port->config_desc.wLength, active_port->config_desc.wLength);
+      active_port->proto_state = USH_PROTO_STORE_CFG_DESC;
     } else {
-      current->fsm_state = NOT_ATTACHED;
+      active_port->proto_state = USH_PROTO_DISCONNECTED;
       return false;
     }
-  } else if( current->fsm_state == POST_ATTACHED/*9*/ ) {
-    if( current->acc_decoded_resp_counter == current->configDesc.wLength ) {
-      current->ufPrintDesc |= 4;
-      current->desc_buf_len = current->acc_decoded_resp_counter;
-      memcpy(current->desc_buf, current->acc_decoded_resp, current->desc_buf_len);
-      current->fsm_state = DEV_CONFIG;
+  } else if( active_port->proto_state == USH_PROTO_STORE_CFG_DESC/*9*/ ) {
+    if( active_port->rx_payload_len == active_port->config_desc.wLength ) {
+      active_port->desc_parse_flags |= 4;
+      active_port->raw_desc_len = active_port->rx_payload_len;
+      memcpy(active_port->raw_desc_buf, active_port->rx_payload_buf, active_port->raw_desc_len);
+      active_port->proto_state = USH_PROTO_SET_CONFIG;
       return false; // ready to parse descriptor
     }
-    current->cmd_timeout = 5;
-    current->cb_cmd      = CB_WAIT1;
-    current->fsm_state   = PARSE_CONFIG2;
-  } else if( current->fsm_state == DEV_CONFIG/*97*/ ) { // DEV_CONFIG
-    usb_phy_rx(T_SETUP, ASSIGNED_USB_ADDRESS, 0b0000, T_DATA0, 0x00, 0x9, 0x0001, 0x0000, 0x0000, 0x0000);
-    current->fsm_state = IFACE_CONFIG;
-  } else if( current->fsm_state == IFACE_CONFIG/*98*/ ) { // IFACE_CONFIG
+    active_port->wait_ticks = 5;
+    active_port->phy_cmd     = USB_PHY_WAIT_KEEPALIVE;
+    active_port->proto_state = USH_PROTO_REQ_CFG_HDR;
+  } else if( active_port->proto_state == USH_PROTO_SET_CONFIG/*97*/ ) { // USH_PROTO_SET_CONFIG
+    usb_phy_rx(USB_PID_SETUP, ASSIGNED_USB_ADDRESS, 0b0000, USB_PID_DATA0, 0x00, 0x9, 0x0001, 0x0000, 0x0000, 0x0000);
+    active_port->proto_state = USH_PROTO_SET_IDLE;
+  } else if( active_port->proto_state == USH_PROTO_SET_IDLE/*98*/ ) { // USH_PROTO_SET_IDLE
     // config interfaces??
-    usb_phy_rx(T_SETUP, ASSIGNED_USB_ADDRESS, 0b0000, T_DATA0, 0x21, 0xa, 0x0000, 0x0000, 0x0000, 0x0000);
-    current->fsm_state = SET_FLAGS;
-  } else if( current->fsm_state == SET_FLAGS/*99*/ ) { // SET_FLAGS
-    if( current->flags_new != current->flags ) {
-      current->flags = current->flags_new;
-      usb_phy_tx(T_SETUP, ASSIGNED_USB_ADDRESS, 0b0000, T_DATA0, 0x21, 0x9, 0x0200, 0x0000, 0x0001, 0x0001, &current->flags);
+    usb_phy_rx(USB_PID_SETUP, ASSIGNED_USB_ADDRESS, 0b0000, USB_PID_DATA0, 0x21, 0xa, 0x0000, 0x0000, 0x0000, 0x0000);
+    active_port->proto_state = USH_PROTO_SET_REPORT;
+  } else if( active_port->proto_state == USH_PROTO_SET_REPORT/*99*/ ) { // USH_PROTO_SET_REPORT
+    if( active_port->pending_hid_leds != active_port->active_hid_leds ) {
+      active_port->active_hid_leds = active_port->pending_hid_leds;
+      usb_phy_tx(USB_PID_SETUP, ASSIGNED_USB_ADDRESS, 0b0000, USB_PID_DATA0, 0x21, 0x9, 0x0200, 0x0000, 0x0001, 0x0001, &active_port->active_hid_leds);
     }
-    current->fsm_state = RX_READY;
-  } else if( current->fsm_state == RX_READY/*100*/ ) { // RX_READY
+    active_port->proto_state = USH_PROTO_POLL_EP1;
+  } else if( active_port->proto_state == USH_PROTO_POLL_EP1/*100*/ ) { // USH_PROTO_POLL_EP1
      if( onLedBlinkCb ) onLedBlinkCb(0);
-     usb_phy_rx_in(T_IN,  ASSIGNED_USB_ADDRESS, 1, 8);
-     current->fsm_state = MSG_IFACE0;
-  } else if( current->fsm_state == MSG_IFACE0/*101*/ ) { // MSG_IFACE0
-    if( current->acc_decoded_resp_counter >= 1 ) {
-      ret = xQueueSendHIDMsg( current, 1, current->selfNum * 4 + 0 );
+     usb_phy_rx_in(USB_PID_IN,  ASSIGNED_USB_ADDRESS, 1, 8);
+     active_port->proto_state = USH_PROTO_READEP1_POLLEP2;
+  } else if( active_port->proto_state == USH_PROTO_READEP1_POLLEP2/*101*/ ) { // USH_PROTO_READEP1_POLLEP2
+    if( active_port->rx_payload_len >= 1 ) {
+      ret = xQueueSendHIDMsg( active_port, 1, active_port->port_index * 4 + 0 );
       if( onLedBlinkCb ) onLedBlinkCb(1);
     }
-    if( current->edpCnt >=2 ) {
-      usb_phy_rx_in(T_IN,  ASSIGNED_USB_ADDRESS, 2, 8);
-      current->fsm_state  = MSG_IFACE1;
+    if( active_port->endpoint_count >=2 ) {
+      usb_phy_rx_in(USB_PID_IN,  ASSIGNED_USB_ADDRESS, 2, 8);
+      active_port->proto_state  = USH_PROTO_READ_EP2;
       return ret;
     }
-    current->cmd_timeout = 3;
-    current->cb_cmd     = CB_WAIT1;
-    current->fsm_state  = GO_SETFLAGS;
-  } else if( current->fsm_state == MSG_IFACE1/*102*/ ) { // MSG_IFACE1
-    if( current->acc_decoded_resp_counter >= 1 ) {
-      ret = xQueueSendHIDMsg( current, 2, current->selfNum * 4 + 1 );
+    active_port->wait_ticks = 3;
+    active_port->phy_cmd     = USB_PHY_WAIT_KEEPALIVE;
+    active_port->proto_state = USH_PROTO_CHECK_ALIVE;
+  } else if( active_port->proto_state == USH_PROTO_READ_EP2/*102*/ ) { // USH_PROTO_READ_EP2
+    if( active_port->rx_payload_len >= 1 ) {
+      ret = xQueueSendHIDMsg( active_port, 2, active_port->port_index * 4 + 1 );
       if( onLedBlinkCb ) onLedBlinkCb(1);
     }
-    current->cmd_timeout = 2;
-    current->cb_cmd     = CB_WAIT1;
-    current->fsm_state  = GO_SETFLAGS;
-  } else if( current->fsm_state == GO_SETFLAGS/*104*/ ) { // GO_SETFLAGS
-    current->cmd_timeout = 4;
-    current->cb_cmd      = CB_WAIT1;
-    if( current->wires_last_state != current->m_one ) {
-      current->fsm_state = NOT_ATTACHED;
+    active_port->wait_ticks = 2;
+    active_port->phy_cmd     = USB_PHY_WAIT_KEEPALIVE;
+    active_port->proto_state = USH_PROTO_CHECK_ALIVE;
+  } else if( active_port->proto_state == USH_PROTO_CHECK_ALIVE/*104*/ ) { // USH_PROTO_CHECK_ALIVE
+    active_port->wait_ticks = 4;
+    active_port->phy_cmd     = USB_PHY_WAIT_KEEPALIVE;
+    if( active_port->line_state != active_port->ls_j_mask ) {
+      active_port->proto_state = USH_PROTO_DISCONNECTED;
       return false;
     }
-    current->fsm_state   = SET_FLAGS;
+    active_port->proto_state = USH_PROTO_SET_REPORT;
   } else {
-    current->cmd_timeout = 2;
-    current->cb_cmd      = CB_WAIT1;
-    current->fsm_state   = NOT_ATTACHED;
+    active_port->wait_ticks = 2;
+    active_port->phy_cmd     = USB_PHY_WAIT_KEEPALIVE;
+    active_port->proto_state = USH_PROTO_DISCONNECTED;
   }
   return ret;
 }
@@ -1749,20 +1709,20 @@ int checkPins(int portnum, int dp, int dm)
 
   // ESP32, S2, C3
   // TODO: affine this e.g. check if pin is reserved
-  int min_pin = 8; // pins under 8 handle boot control, serial, spi flash
+  int base_pin = 8; // pins under 8 handle boot control, serial, spi flash
 
   #if defined CONFIG_IDF_TARGET_ESP32P4 || defined CONFIG_IDF_TARGET_ESP32S3
-    min_pin = 0;
+    base_pin = 0;
   #endif
 
-  if( dp < min_pin || dp >= SOC_GPIO_PIN_COUNT ) {
-    printf("WARN: DP (pin %2d) not in [%d-%d] range\n", dp, min_pin, SOC_GPIO_PIN_COUNT );
+  if( dp < base_pin || dp >= SOC_GPIO_PIN_COUNT ) {
+    printf("WARN: DP (pin %2d) not in [%d-%d] range\n", dp, base_pin, SOC_GPIO_PIN_COUNT );
   }
-  if( dm < min_pin || dm >= SOC_GPIO_PIN_COUNT ) {
-    printf("WARN: DM (pin %2d) not in [%d-%d] range\n", dm, min_pin, SOC_GPIO_PIN_COUNT );
+  if( dm < base_pin || dm >= SOC_GPIO_PIN_COUNT ) {
+    printf("WARN: DM (pin %2d) not in [%d-%d] range\n", dm, base_pin, SOC_GPIO_PIN_COUNT );
   }
 
-  #if SOC_GPIO_PIN_COUNT > 31
+  #if SOC_GPIO_PIN_COUNT > 32
     // make sure both pins are on the same 32 bits hardware register bank
     if( ( dp > 31 && dm < 32 ) || ( dm > 31 && dp < 32 ) ) {
       printf("ERROR: DP-DM pins should share the same [0-31] or [32-%d] range: %d (%d-%d)\n", dp, dm, SOC_GPIO_PIN_COUNT );
@@ -1775,7 +1735,7 @@ int checkPins(int portnum, int dp, int dm)
 
 
 
-float IRAM_ATTR testDelay6(int cpu_delay, float freq_MHz)
+float IRAM_ATTR usb_measure_6bit_duration_us(int cpu_delay, float freq_MHz)
 {
   // 6 bits must take 4.0 uSec
   const float count_bits = 6.0f;
@@ -1783,18 +1743,18 @@ float IRAM_ATTR testDelay6(int cpu_delay, float freq_MHz)
   const int reps         = 40;
   const uint32_t sbr     = send_bits * reps; // 4800
 
-  tx_buf_cnt = 0;
+  tx_line_state_count = 0;
 
   for( int k = 0; k < send_bits / 2; k++ ) {
-    tx_buf[tx_buf_cnt++] = USB_LS_K;
-    tx_buf[tx_buf_cnt++] = USB_LS_J;
+    tx_line_states[tx_line_state_count++] = USB_LINE_K;
+    tx_line_states[tx_line_state_count++] = USB_LINE_J;
   }
 
   int64_t start = esp_timer_get_time();
 
   for( int k = 0; k < reps; k++ ) {
     tx_buf_send();
-    tx_buf_cnt = send_bits;
+    tx_line_state_count = send_bits;
   }
 
   uint32_t elapsed =  esp_timer_get_time() - start;
@@ -1841,7 +1801,7 @@ void setupGPIO( int pin )
   // gpio_reset_pin( pin );
   // gpio_config_t io_conf = {
   //   .pin_bit_mask = 1ull << pin,
-  //   .mode         = GPIO_MODE_INPUT_OUTPUT, // GPIO_MODE_INPUT_OUTPUT_OD,
+  //   .mode         = GPIO_MODE_INPUUSB_PID_OUTPUT, // GPIO_MODE_INPUUSB_PID_OUTPUT_OD,
   //   .pull_up_en   = GPIO_PULLUP_DISABLE,
   //   .pull_down_en = GPIO_PULLDOWN_ENABLE,
   //   .intr_type    = GPIO_INTR_DISABLE,
@@ -1864,9 +1824,9 @@ int16_t usb_get_calibration_delay()
 
 int usb_host_setup_pins(usb_pins_config_t pins_config)
 {
-  decoded_rx_buf_head = 0;
-  decoded_rx_buf_tail = 0;
-  tx_bits_buf_store_cnt = 0;
+  rx_ring_head = 0;
+  rx_ring_tail = 0;
+  tx_unencoded_bit_count = 0;
 
   rtc_cpu_freq_config_t cpucfg;
   rtc_clk_cpu_freq_get_config(&cpucfg);
@@ -1888,46 +1848,46 @@ int usb_host_setup_pins(usb_pins_config_t pins_config)
 
   for( int k = 0; k < NUM_USB; k++ ) {
 
-    current = &usb_ports[k];
+    active_port = &usb_ports[k];
 
-    current->selfNum = k;
-    current->enabled = 0;
-    current->DP      = pins_config.ports[k].dp; // pins_config.pins[k*2];
-    current->DM      = pins_config.ports[k].dm; // pins_config.pins[k*2+1];
+    active_port->port_index = k;
+    active_port->is_enabled = 0;
+    active_port->dp_pin      = pins_config.ports[k].dp; // pins_config.pins[k*2];
+    active_port->dm_pin      = pins_config.ports[k].dm; // pins_config.pins[k*2+1];
 
-    if( checkPins(k, current->DP, current->DM)) {
+    if( checkPins(k, active_port->dp_pin, active_port->dm_pin)) {
 
-      current->enabled = 1;
+      active_port->is_enabled = 1;
 
       #if defined USE_DEDIC_GPIO
-        setDedicGPIOMasks(current);
+        setDedicGPIOMasks(active_port);
       #else
-        setGPIOMasks(current);
+        setGPIOMasks(active_port);
       #endif
 
-      setupGPIO( current->DP );
-      setupGPIO( current->DM );
+      setupGPIO( active_port->dp_pin );
+      setupGPIO( active_port->dm_pin );
 
       #if defined HAS_GPIO_FILTER
-        setupGlitchFilter( current->DP, &current->dp_filter );
-        setupGlitchFilter( current->DM, &current->dm_filter );
+        setupGlitchFilter( active_port->dp_pin, &active_port->dp_glitch_filter );
+        setupGlitchFilter( active_port->dm_pin, &active_port->dm_glitch_filter );
       #endif
 
       // set preinit state
-      current->is_connected      = false;
-      current->was_connected     = false;
-      current->flags_new         = 0x0;
-      current->flags             = 0x0;
-      current->in_data_flip_flop = 0;
-      current->bComplete         = 1;
-      current->cmd_timeout       = 0;
-      current->ufPrintDesc       = 0;
-      current->cb_cmd            = CB_CHECK;
-      current->fsm_state         = 0;
-      current->wires_last_state  = 0;
-      current->nacks             = 0;
-      current->acks              = 0;
-      current->edpCnt     = 0;
+      active_port->is_connected      = false;
+      active_port->was_connected     = false;
+      active_port->pending_hid_leds         = 0x0;
+      active_port->active_hid_leds             = 0x0;
+      active_port->data_pid_toggle = 0;
+      active_port->phy_step_done         = 1;
+      active_port->wait_ticks       = 0;
+      active_port->desc_parse_flags       = 0;
+      active_port->phy_cmd            = USB_PHY_SENSE_LINES;
+      active_port->proto_state         = 0;
+      active_port->line_state  = 0;
+      active_port->nack_count             = 0;
+      active_port->ack_count              = 0;
+      active_port->endpoint_count     = 0;
 
       // increment enabled logical ports count
       enabled_ports_count++;
@@ -1946,48 +1906,47 @@ int usb_host_setup_pins(usb_pins_config_t pins_config)
 
   for( int k = 0; k < NUM_USB; k++ ) {
 
-    current = &usb_ports[k];
+    active_port = &usb_ports[k];
 
-    if( current->enabled == 0 ) {
-      if( current->DP == -1 && current->DM == -1 ) {
+    if( active_port->is_enabled == 0 ) {
+      if( active_port->dp_pin == -1 && active_port->dm_pin == -1 ) {
         log_i( "USB#%d is disabled by user configuration", k );
       } else {
-        log_e( "USB#%d (pins %lu %lu) has errors and will be disabled !", k, current->DP, current->DM );
+        log_e( "USB#%d (pins %lu %lu) has errors and will be disabled !", k, active_port->dp_pin, active_port->dm_pin );
       }
       continue;
     }
 
 
     #if defined USE_DEDIC_GPIO
-    if( (usb_bundle_in_mask & current->in_mask) != current->in_mask) {
+    if( (usb_bundle_in_mask & active_port->in_mask) != active_port->in_mask) {
       // uh-oh, the generated mask doesn't fit in bundle mask
-      log_w("The generated mask 0x%x doesn't fit in bundle mask 0x%x", current->in_mask, usb_bundle_in_mask);
+      log_w("The generated mask 0x%x doesn't fit in bundle mask 0x%x", active_port->in_mask, usb_bundle_in_mask);
     }
     #endif
 
 
     #if defined DEBUG_ALL
 
-      log_d("Port# PHY:%d LOG:%d => { DM:%d DP:%d in_mask:0x%02x out_ll_mask:0x%x min_pin:0x%02x dm_mask:0x%02x dp_mask:0x%02x m_one:0x%02x p_one:0x%02x in_offset:0x%02x }",
-        current->selfNum, current->bundleNum,
-        current->DM,      current->DP,
-        current->in_mask, current->out_ll_mask,
-        current->min_pin,
-        current->dm_mask, current->dp_mask,
-        current->m_one,   current->p_one,
-        current->in_offset
+      log_d("Port# PHY:%d LOG:%d => { DM:%d DP:%d in_mask:0x%02x base_pin:0x%02x dm_mask:0x%02x dp_mask:0x%02x ls_j_mask:0x%02x fs_j_mask:0x%02x in_offset:0x%02x }",
+        active_port->port_index, active_port->bundle_index,
+        active_port->dm_pin,      active_port->dp_pin,
+        active_port->in_mask, active_port->base_pin,
+        active_port->dm_mask, active_port->dp_mask,
+        active_port->ls_j_mask,   active_port->fs_j_mask,
+        active_port->in_offset
       );
 
-      gpio_dump_io_configuration(stdout, ((1ull << current->DP) | (1ull << current->DM)));
+      gpio_dump_io_configuration(stdout, ((1ull << active_port->dp_pin) | (1ull << active_port->dm_pin)));
 
-      printf("READ_BOTH_PINS {DM:%d, DP:%d} = 0x%04x (initial state)\n", current->DM, current->DP, GPIOReadIn());
+      printf("READ_BOTH_PINS {DM:%d, DP:%d} = 0x%04x (initial state)\n", active_port->dm_pin, active_port->dp_pin, GPIOReadIn());
       setGPIOModeOutput();
-      printf("READ_BOTH_PINS {DM:%d, DP:%d} = 0x%04x (after setting GPIO in output mode)\n", current->DM, current->DP, GPIOReadIn());
+      printf("READ_BOTH_PINS {DM:%d, DP:%d} = 0x%04x (after setting GPIO in output mode)\n", active_port->dm_pin, active_port->dp_pin, GPIOReadIn());
       setDMLowDPLow();
       setDMHighDPLow();
       setDMLowDPLow();
       setGPIOModeInput();
-      printf("READ_BOTH_PINS {DM:%d, DP:%d} = 0x%04x (should be back to initial state or 0 if nothing connected)\n", current->DM, current->DP, GPIOReadIn());
+      printf("READ_BOTH_PINS {DM:%d, DP:%d} = 0x%04x (should be back to initial state or 0 if nothing connected)\n", active_port->dm_pin, active_port->dp_pin, GPIOReadIn());
     #endif
 
     // calibrate delay
@@ -1998,14 +1957,14 @@ int usb_host_setup_pins(usb_pins_config_t pins_config)
 
     // init first cpudelay before testing them all
     setCPUDelay( tx_1bit_cpudelay );
-    float best_delay6 = testDelay6( tx_1bit_cpudelay, cpucfg.freq_mhz );
+    float best_delay6 = usb_measure_6bit_duration_us( tx_1bit_cpudelay, cpucfg.freq_mhz );
 
     // we want 6 ticks every 4 microseconds
     const float target_6ticks_delay_us = 4.00f;
     for( int p = 0; p < 15; p++ ) {
       tx_1bit_cpudelay = (uTime+dTime)/2;
       setCPUDelay( tx_1bit_cpudelay );
-      float delay6 = testDelay6( tx_1bit_cpudelay, cpucfg.freq_mhz );
+      float delay6 = usb_measure_6bit_duration_us( tx_1bit_cpudelay, cpucfg.freq_mhz );
       if( fabsf( target_6ticks_delay_us - delay6 ) < fabsf( target_6ticks_delay_us - best_delay6 ) ) {
         best_delay6 = delay6;
         tx_1bit_cpudelay_opt = tx_1bit_cpudelay;
@@ -2022,14 +1981,14 @@ int usb_host_setup_pins(usb_pins_config_t pins_config)
 
     if( error_margin > 5.0f ) { // not worth the hassle
       log_e("Error margin %f%% > 5%% on port %d, disabling\n", error_margin, k);
-      // current->enabled = 0;
+      // active_port->is_enabled = 0;
       // if( last_nopticks > 0 )
       //   setCPUDelay( last_nopticks ); // restore last known good value
       // else
       //   nopticks = 0; // no good value so far
     } else {
       log_d("USB#%d calibration for {DM:%lu DP:%lu}: 1*cpuDelay=%d*nop, error margin=%f%%",
-        k, current->DM, current->DP,
+        k, active_port->dm_pin, active_port->dp_pin,
         tx_1bit_cpudelay,
         error_margin
       );
@@ -2048,7 +2007,7 @@ int usb_host_setup_pins(usb_pins_config_t pins_config)
 void usbSetFlags(int _usb_num, uint8_t flags)
 {
   if( _usb_num < NUM_USB && _usb_num >= 0 ) {
-    usb_ports[_usb_num].flags_new =  flags;
+    usb_ports[_usb_num].pending_hid_leds =  flags;
   }
 }
 
@@ -2056,7 +2015,7 @@ void usbSetFlags(int _usb_num, uint8_t flags)
 uint8_t usbGetFlags(int _usb_num)
 {
   if( _usb_num < NUM_USB && _usb_num >= 0 ) {
-    return usb_ports[_usb_num].flags;
+    return usb_ports[_usb_num].active_hid_leds;
   }
   return  0;
 }
@@ -2077,10 +2036,10 @@ uint8_t usbGetFlags(int _usb_num)
 
   typedef struct {
     int portnum;
-    int cb_cmd;
-    int fsm_state;
-    int acks;
-    int nacks;
+    int phy_cmd;
+    int proto_state;
+    int ack_count;
+    int nack_count;
     uint16_t dbg_buf[20];
   } cmd_state_t;
 
@@ -2089,8 +2048,8 @@ uint8_t usbGetFlags(int _usb_num)
 
   int cmd_state_equals(cmd_state_t st1, cmd_state_t st2) {
     if(    st1.portnum != st2.portnum
-      ||   st1.cb_cmd  != st2.cb_cmd
-      || st1.fsm_state != st2.fsm_state
+      ||   st1.phy_cmd  != st2.phy_cmd
+      || st1.proto_state != st2.proto_state
     ) return -1;
     for(int i=0; i<20; i++ )
       if( st1.dbg_buf[i] != st2.dbg_buf[i] ) return -1;
@@ -2100,9 +2059,9 @@ uint8_t usbGetFlags(int _usb_num)
 
   void print_debug_state(cmd_state_t state, int packetnum, int repeat)
   {
-    printf("USB%d pkt:%3d Ack:%2d Nack:%2d cb_cmd:%s fsm_state:%s ",
+    printf("USB%d pkt:%3d Ack:%2d Nack:%2d phy_cmd:%s proto_state:%s ",
       state.portnum, packetnum,
-      state.acks, state.nacks, callbackCmdToString(state.cb_cmd), deviceStateToString(state.fsm_state)
+      state.ack_count, state.nack_count, callbackCmdToString(state.phy_cmd), deviceStateToString(state.proto_state)
     );
 
     for( int k = 0; k < 20; k++ ) {
@@ -2163,21 +2122,21 @@ bool IRAM_ATTR usb_host_loop()
   bool task_awoken = false;
   bool event_detected = false;
   for( int k = 0; k < NUM_USB; k++ ) {
-    current = &usb_ports[k];
-    if( current->enabled ) {
+    active_port = &usb_ports[k];
+    if( active_port->is_enabled ) {
 
       portENTER_CRITICAL(&mux);
-      usb_dev_state_fsm(); // USB Device State Machine (Enumeration & Power)
-      if( usb_phy_pkt_fsm() ) // Physical Layer & Packet State Machine (LS / FS)
+      usb_phy_bus_fsm(); // USB Device State Machine (Enumeration & Power)
+      if( usb_proto_enum_fsm() ) // Physical Layer & Packet State Machine (LS / FS)
         task_awoken = true;
       portEXIT_CRITICAL(&mux);
 
-      if( current->fsm_state == DEV_CONFIG || current->is_connected != current->was_connected ) {
+      if( active_port->proto_state == USH_PROTO_SET_CONFIG || active_port->is_connected != active_port->was_connected ) {
         event_detected = true;
       }
 
       #ifdef DEBUG_ALL // capture states/acks/nacks + buff sample
-        if( current->selfNum != 0 || debug_buffer_full > 0 ) // only capture port 0
+        if( active_port->port_index != 0 || debug_buffer_full > 0 ) // only capture port 0
           goto _next;
 
         if( usb_host_packets_count >= MAX_CAP_COUNT ) {
@@ -2187,10 +2146,10 @@ bool IRAM_ATTR usb_host_loop()
 
         cmd_states[usb_host_packets_count] = (cmd_state_t){
           .portnum   = k,
-          .cb_cmd    = current->cb_cmd,
-          .fsm_state = current->fsm_state,
-          .acks      = current->acks,
-          .nacks     = current->nacks,
+          .phy_cmd   = active_port->phy_cmd,
+          .proto_state = active_port->proto_state,
+          .ack_count      = active_port->ack_count,
+          .nack_count     = active_port->nack_count,
           .dbg_buf   = {0}
         };
         for( int i = 0; i < 20; i++ ) {
@@ -2207,9 +2166,9 @@ bool IRAM_ATTR usb_host_loop()
 
   if( event_detected ) {
     for( int k = 0; k < NUM_USB; k++ ) {
-      if( !usb_ports[k].enabled )
+      if( !usb_ports[k].is_enabled )
         continue;
-      if( usb_ports[k].fsm_state == DEV_CONFIG ) { // new descriptors
+      if( usb_ports[k].proto_state == USH_PROTO_SET_CONFIG ) { // new descriptors
         if( xQueueSendMsgRef((ush_q_msg_t){ .port=k, .type=USH_DISCOVER }) )
           task_awoken = true;
       }
@@ -2228,19 +2187,19 @@ bool IRAM_ATTR usb_host_loop()
 // HID loop: called from main task loop.
 // Handles descriptors callbacks and device mount/unmount.
 
-void IRAM_ATTR usb_dev_parse_descriptors(uint8_t portNum, ush_callbacks_t* cb)
+void IRAM_ATTR usb_process_port_events(uint8_t portNum, ush_callbacks_t* cb)
 {
   if( !cb )
     return;
 
   sUsbCont_t* port = &usb_ports[portNum];
 
-  if(!port->enabled)
+  if(!port->is_enabled)
     return;
 
-  int ref = port->selfNum;
+  int ref = port->port_index;
 
-  if( port->ufPrintDesc == 0 ) { // no descriptor yet, maybe a connect or disconnect event?
+  if( port->desc_parse_flags == 0 ) { // no descriptor yet, maybe a connect or disconnect event?
     if( !port->is_connected ) { // shouldn't happen unless enumeration storm occured, better fail fast
       if( port->was_connected ) {
         port->was_connected = false;
@@ -2250,47 +2209,47 @@ void IRAM_ATTR usb_dev_parse_descriptors(uint8_t portNum, ush_callbacks_t* cb)
     }
   }
 
-  if( port->ufPrintDesc & 1 ) { // device detected?
-    port->ufPrintDesc &= ~1ull;
-    if( cb->onDeviceDetect ) cb->onDeviceDetect( ref, &port->devDesc );
+  if( port->desc_parse_flags & 1 ) { // device detected?
+    port->desc_parse_flags &= ~1ull;
+    if( cb->onDeviceDetect ) cb->onDeviceDetect( ref, &port->device_desc );
   }
 
-  if( port->ufPrintDesc & 2 ) { // packet is a descriptor, forward to 4
-    port->ufPrintDesc &= ~(uint32_t)2;
+  if( port->desc_parse_flags & 2 ) { // packet is a descriptor, forward to 4
+    port->desc_parse_flags &= ~(uint32_t)2;
   }
 
-  if( port->ufPrintDesc & 4 ) { // packet is a descriptor
+  if( port->desc_parse_flags & 4 ) { // packet is a descriptor
 
-    port->ufPrintDesc &= ~(uint32_t)4;
+    port->desc_parse_flags &= ~(uint32_t)4;
     int cfgCount   = 0;
     int sIntfCount = 0;
     int hidCount   = 0;
     int pos        = 0;
 
-    port->edpCnt = 0; // reset count before enumeration
+    port->endpoint_count = 0; // reset count before enumeration
 
-    while( pos < port->desc_buf_len - 2 ) {
+    while( pos < port->raw_desc_len - 2 ) {
 
-      uint8_t len  = port->desc_buf[pos];
-      uint8_t type = port->desc_buf[pos+1];
+      uint8_t len  = port->raw_desc_buf[pos];
+      uint8_t type = port->raw_desc_buf[pos+1];
 
       if( len == 0 ) {
-        pos = port->desc_buf_len;
+        pos = port->raw_desc_len;
       }
 
-      if( pos + len <= port->desc_buf_len ) {
+      if( pos + len <= port->raw_desc_len ) {
         if( type == 0x2 ) { // Config Descriptor
           cfgCount++;
-          if( cb->onConfigDescriptor ) cb->onConfigDescriptor( ref, cfgCount, &port->desc_buf[pos], len );
+          if( cb->onConfigDescriptor ) cb->onConfigDescriptor( ref, cfgCount, &port->raw_desc_buf[pos], len );
         } else if( type == 0x4 ) { // Interface Descriptor
           sIntfCount++;
-          if( cb->onInterfaceDescriptor ) cb->onInterfaceDescriptor(ref, cfgCount, sIntfCount, &port->desc_buf[pos], len);
+          if( cb->onInterfaceDescriptor ) cb->onInterfaceDescriptor(ref, cfgCount, sIntfCount, &port->raw_desc_buf[pos], len);
         } else if( type == 0x21 ) { // iInterface (HID Device Descriptor)
           hidCount++;
-          if( cb->onDeviceDescriptor ) cb->onDeviceDescriptor(ref, cfgCount, sIntfCount, hidCount, &port->desc_buf[pos], len);
+          if( cb->onDeviceDescriptor ) cb->onDeviceDescriptor(ref, cfgCount, sIntfCount, hidCount, &port->raw_desc_buf[pos], len);
         } else if(type == 0x5) { // EndPoint Descriptor
-          port->edpCnt++;
-          if( cb->onEndpointDescriptor )  cb->onEndpointDescriptor(ref, cfgCount, port->edpCnt, &port->desc_buf[pos], len);
+          port->endpoint_count++;
+          if( cb->onEndpointDescriptor )  cb->onEndpointDescriptor(ref, cfgCount, port->endpoint_count, &port->raw_desc_buf[pos], len);
         }
         #ifdef DEBUG_ALL
         else {
@@ -2301,7 +2260,7 @@ void IRAM_ATTR usb_dev_parse_descriptors(uint8_t portNum, ush_callbacks_t* cb)
               len = 64;
               printf(" (truncated) ");
             }
-            uint8_t* data = (uint8_t*)&port->desc_buf[pos];
+            uint8_t* data = (uint8_t*)&port->raw_desc_buf[pos];
             for(int k=0;k<len;k++) {
               printf("%02x ", data[k]);
             }

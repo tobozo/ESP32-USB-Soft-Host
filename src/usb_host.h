@@ -238,6 +238,6 @@ typedef struct
 } ush_callbacks_t;
 
 bool usb_host_loop();
-void usb_dev_parse_descriptors(uint8_t portNum, ush_callbacks_t* callbacks);
+void usb_process_port_events(uint8_t portNum, ush_callbacks_t* callbacks);
 
 #endif
