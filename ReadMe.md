@@ -13,14 +13,18 @@ ESP32-USB-Soft-Host doesn't fill this gap, but will be able to use one cpu core 
 This brings a USB Host to classic ESP32 chips, but also to ESP32 chips with USB-OTG, which can then act simultaneously as USB Host and USB Device (keylogger, wink, wink), see the [compatibility matrix](#Hardware support).
 
 ESP32-USB-Soft-Host library is based on [Dmitry Samsonov (@sdima1357)](https://github.com/sdima1357)'s [esp32_usb_soft_host](https://github.com/sdima1357/esp32_usb_soft_host).
+It has been heavily modify to fit the library's needs, but the physical and host state machines remain unchanged.
 
 
 Compatibility
 -------------
 
-This project requires Espressif [esp32](https://github.com/espressif/arduino-esp32) core:
-- Version `3.3.12` (which is the latest `3.x` release) is recommended and has been verified to work.
-- Latest release of this library will _not_ work with earlier versions of espressif core `v2.x` and `v1.x`. See [limitations](#Limitations).
+This library has been successfully tested with the following Espressif [esp32](https://github.com/espressif/arduino-esp32) core versions:
+- ESP32 Arduino Core `v3.x` 
+- ESP32 Arduino Core `v4.0.0`: tested successfully but needs some additional tweaks (either disable USB-CDC, or pick a different core).
+
+
+⚠️ Latest release of this library will _not_ work with earlier ESP32 Arduino Core (`v2.x` and `v1.x`). See [limitations](#Limitations).
 
 
 USB Low Speed is slow
@@ -44,7 +48,7 @@ Hardware support
 | Microcontroller | Compatibility   | idf v5   | idf v6   | Comments
 |-----------------|-----------------|----------|----------|----------
 | **ESP32**       | Works           |   ok     |   ok     | Tested on ESP32-Wroom/Wrover and works fine as long as the pins aren't shared (beware of the psram pins!). |
-| **ESP32-S3**    | Works           |   ok     | needs USB-CDC disabled or core 0 | Tested on [M5CoreS3](https://docs.m5stack.com/en/core/CoreS3) (PortB) and [Adafruit ESP32-S3 TFT Feather](https://learn.adafruit.com/adafruit-esp32-s3-tft-feather). |
+| **ESP32-S3**    | Works           |   ok     | needs USB-CDC disabled or core 0 | Tested on [M5CoreS3](https://docs.m5stack.com/en/core/CoreS3) (PortB), [LOLIN S3 Pro](https://www.wemos.cc/en/latest/s3/s3_pro.html) and [Adafruit ESP32-S3 TFT Feather](https://learn.adafruit.com/adafruit-esp32-s3-tft-feather). |
 | **ESP32-S2**    | Partial support |   ok     | Untested | Single core, works as long as it's the only task. |
 | **ESP32-C3**    | Partial support |   ok     | Untested | Single core. Untested. |
 | **ESP32-P4**    | In development  | Unstable | Fail     | Tested on M5Stack Tab5 PortA, works erratically, needs improvement. |
@@ -61,7 +65,7 @@ Use ESP32-UBS-Soft-Host [v0.1.5](https://github.com/tobozo/ESP32-USB-Soft-Host/r
 Known Bugs(help needed)
 ----------
 
-- Device detection fails silently with esp-idf v6 / arduino-core v4.x, cause unknown
+- Plug/Unplug event detected, but device detection fails: disable USB-CDC, or pick a different core with `USH.setTaskCore();`, using `USH.setTaskPriority(16);` may also help.
 - ESP32-P4: direct gpio glitches due to bus crossing different clock domains, and dedic_gpio* "fix" is still a tech debt
 
 
