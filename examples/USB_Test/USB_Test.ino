@@ -84,10 +84,10 @@
 #elif defined ARDUINO_M5STACK_TAB5 // WARNING: Tab5 not working yet, needs dedic_gpio* to be fixed
   #include <M5Unified.h> // Tab5 need some registers poked to power the PortA
   #define PROFILE_NAME "M5Tab5 / ESP32 P4" // Currently broken
-  #define DP_P0   53 // porta NOTE: pin >= 32
-  #define DM_P0   54 // porta NOTE: pin 54 has no IO_MUX_GPIO on ESP32P4, dedic_gpio* may be the only way
-  #define DP_P1    4//-1//47 // M-Bus (free) NOTE: pin >= 32
-  #define DM_P1    2//-1//48 // M-Bus (free) NOTE: pin >= 32
+  #define DP_P0   53 // PortA NOTE: pin >= 32
+  #define DM_P0   54 // PortB NOTE: pin >= 32
+  #define DP_P1   -1// 4//-1//47 // M-Bus (free) NOTE: pin >= 32
+  #define DM_P1   -1// 2//-1//48 // M-Bus (free) NOTE: pin >= 32
   #define DP_P2   -1//17 // M-Bus (free)
   #define DM_P2   -1//16 // M-Bus (PC_IN)
   #define DP_P3   -1//19 // M-Bus (MOSI)
@@ -96,12 +96,12 @@
   // NOTE: if USB-CDC is enabled (runs on core 1) pin USB-Soft-Host to core 0
   #include <M5Unified.h> // CoreS3 need some registers poked to power the PortA while charging
   #define PROFILE_NAME "M5Stack CoreS3"
-  #define DP_P0   9 // portb
-  #define DM_P0   8 // portb
-  #define DP_P1   1 // porta
-  #define DM_P1   2 // porta
-  #define DP_P2   18 // portc
-  #define DM_P2   17 // portc
+  #define DP_P0   9 // PortB
+  #define DM_P0   8 // PortB
+  #define DP_P1   1 // PortA
+  #define DM_P1   2 // PortA
+  #define DP_P2   18 // PortC
+  #define DM_P2   17 // PortC
   #define DP_P3  -1
   #define DM_P3  -1
 #else // defined CONFIG_IDF_TARGET_ESP32
@@ -200,8 +200,8 @@ void setup()
   // USH.setCalibration( my_saved_calibration_value );
 
   // USH.setTaskCore( xPortGetCoreID() ); // Default=ARDUINO_RUNNING_CORE, core 1 recommended unless USB-CDC is enabled
-  //USH.setTaskPriority( 16 ); // Default=5. Set higher if detection stutters (enumeration storm), or lower if detection lags.
-  //USH.setTimerPriority( 3 ); // Default=3. Lower = less precision. Don't go higher or it gets crashy.
+  // USH.setTaskPriority( 16 ); // Default=5. Set higher if detection stutters (enumeration storm), or lower if detection lags.
+  // USH.setTimerPriority( 3 ); // Default=3. Lower = less precision. Don't go higher or it gets crashy.
 
   if( ! USH.init( USH_Pins_Config ) ) {
     printf("USB Soft Host init Failed :(\n");
