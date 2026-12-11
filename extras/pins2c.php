@@ -75,20 +75,20 @@ $per_chip_entries = [];
 
   // C types declarations
   $header = sprintf('
-  // whether the pin is usable
-  typedef enum { USH_YEP, USH_MAYBE, USH_NOPE } ush_pin_avail_t;
-  // comments as strings
-  const char* const ush_pin_comments[%d] = %s;
-  // comments as idx
-  typedef enum %s ush_pin_comment_t;
+// whether the pin is usable
+typedef enum { USH_YEP, USH_MAYBE, USH_NOPE } ush_pin_avail_t;
+// comments as strings
+const char* const ush_pin_comments[%d] = %s;
+// comments as idx
+typedef enum %s ush_pin_comment_t;
 
-  typedef struct {
-    gpio_num_t pin;
-    ush_pin_avail_t usable; // yep, maybe, nope
-    const ush_pin_comment_t* notes; // array of comments
-    size_t notes_count;
-  } ush_soc_pin_t;
-  '.PHP_EOL, count($usages), $ush_pin_comments, $ush_pin_enums, '%s');
+typedef struct {
+  gpio_num_t pin;
+  ush_pin_avail_t usable; // yep, maybe, nope
+  const ush_pin_comment_t* notes; // array of comments
+  size_t notes_count;
+} ush_soc_pin_t;
+'.PHP_EOL, count($usages), $ush_pin_comments, $ush_pin_enums, '%s');
 
   // storage for unique pins comments
   $pin_comments = [];
@@ -154,8 +154,31 @@ $per_chip_entries = [];
 // print the whole C document
 {
   echo '#ifndef USH_PINS_H
-  #define USH_PINS_H
-  '.PHP_EOL;
+#define USH_PINS_H
+
+ /*\
+
+  ----------------------------------------------------
+  | Model     | SOC_GPIO_PIN_COUNT | Pin Index Range |
+  |-----------|--------------------|-----------------|
+  | ESP32     |                 40 |          0 – 39 |
+  | ESP32-S2  |                 47 |          0 – 46 |
+  | ESP32-S3  |                 49 |          0 – 48 |
+  | ESP32-S31 |                 62 |          0 – 61 |
+  | ESP32-C2  |                 21 |          0 – 20 |
+  | ESP32-C3  |                 22 |          0 – 21 |
+  | ESP32-C5  |                 29 |          0 – 28 |
+  | ESP32-C6  |                 31 |          0 – 30 |
+  | ESP32-C61 |                 30 |          0 – 29 |
+  | ESP32-H2  |                 28 |          0 – 27 |
+  | ESP32-H21 |                 26 |          0 – 25 |
+  | ESP32-H4  |                 40 |          0 – 39 |
+  | ESP32-P4  |                 55 |          0 – 54 |
+  ----------------------------------------------------
+
+ \*/
+
+'.PHP_EOL;
 
   echo sprintf("// The C source of that document was generated using php script '%s' found in the extra folder of this project.".PHP_EOL, basename(__FILE__));
 
@@ -166,7 +189,7 @@ $per_chip_entries = [];
   echo implode("\n", $soc_pins).PHP_EOL.PHP_EOL;
 
   echo '
-  #endif // defined USH_PINS_H
+#endif // defined USH_PINS_H
   '.PHP_EOL;
 }
 

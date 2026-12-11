@@ -1,6 +1,29 @@
 #ifndef USH_PINS_H
 #define USH_PINS_H
 
+ /*\
+
+  ----------------------------------------------------
+  | Model     | SOC_GPIO_PIN_COUNT | Pin Index Range |
+  |-----------|--------------------|-----------------|
+  | ESP32     |                 40 |          0 – 39 |
+  | ESP32-S2  |                 47 |          0 – 46 |
+  | ESP32-S3  |                 49 |          0 – 48 |
+  | ESP32-S31 |                 62 |          0 – 61 |
+  | ESP32-C2  |                 21 |          0 – 20 |
+  | ESP32-C3  |                 22 |          0 – 21 |
+  | ESP32-C5  |                 29 |          0 – 28 |
+  | ESP32-C6  |                 31 |          0 – 30 |
+  | ESP32-C61 |                 30 |          0 – 29 |
+  | ESP32-H2  |                 28 |          0 – 27 |
+  | ESP32-H21 |                 26 |          0 – 25 |
+  | ESP32-H4  |                 40 |          0 – 39 |
+  | ESP32-P4  |                 55 |          0 – 54 |
+  ----------------------------------------------------
+
+ \*/
+
+
 // The C source of that document was generated using php script 'pins2c.php' found in the extra folder of this project.
 
 // whether the pin is usable
@@ -277,4 +300,4 @@ const ush_pin_comment_t USH_MSGS_USB[1] = { USH_PIN_USB };
 
 
 #endif // defined USH_PINS_H
-
+  

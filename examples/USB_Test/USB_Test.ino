@@ -1,23 +1,21 @@
-#define DEBUG_ALL
-//#define FORCE_TEMPLATED_NOPS
+
 #include <ESP32-USB-Soft-Host.h>
 
 #if defined ARDUINO_LOLIN_S3 || defined ARDUINO_LOLIN_S3_PRO
-
-  #define PROFILE_NAME "LoLin S3"
-  #define DP_P0  15  // always enabled
-  #define DM_P0  16  // always enabled
-  #define DP_P1  -1
-  #define DM_P1  -1
-  #define DP_P2  -1
-  #define DM_P2  -1
-  #define DP_P3  -1
-  #define DM_P3  -1
-
+  // NOTE: if USB-CDC is enabled (runs on core 1) pin USB-Soft-Host to core 0
+  #define PROFILE_NAME "LOLIN S3 Pro"
+  #define DP_P0  15
+  #define DM_P0  16
+  #define DP_P1  17
+  #define DM_P1  18
+  #define DP_P2   4
+  #define DM_P2   5
+  #define DP_P3   6
+  #define DM_P3   7
 #elif defined ARDUINO_LOLIN_D32_PRO
   // [KO] 15/13 : unassigned pins seem unresponsive
   // [OK] 22/23 : pins for MOSI/SCK work just fine
-  #define PROFILE_NAME "LoLin D32 Pro"
+  #define PROFILE_NAME "LOLIN D32 Pro"
   #define DP_P0  22  // always enabled
   #define DM_P0  21  // always enabled
   #define DP_P1  -1
@@ -29,8 +27,8 @@
 #elif defined ARDUINO_M5STACK_Core2
   // [OK] 33/32 are the GROVE port pins for I2C, but there are other devices interferring on the bus
   #define PROFILE_NAME "M5Stack Core2"
-  #define DP_P0  33  // always enabled
-  #define DM_P0  32  // always enabled
+  #define DP_P0  33  // always enabled NOTE: pin >= 32
+  #define DM_P0  32  // always enabled NOTE: pin >= 32
   #define DP_P1  -1
   #define DM_P1  -1
   #define DP_P2  -1
@@ -85,24 +83,25 @@
   #define DM_P3  12 // ok ESP32-S2-Kaluga
 #elif defined ARDUINO_M5STACK_TAB5 // WARNING: Tab5 not working yet, needs dedic_gpio* to be fixed
   #include <M5Unified.h> // Tab5 need some registers poked to power the PortA
-  #define PROFILE_NAME "M5Tab5 / ESP32 P4"
-  #define DP_P0   -1//53 // porta
-  #define DM_P0   -1//54 // porta // NOTE: port 54 has no IO_MUX_GPIO on ESP32P4 !!
-  #define DP_P1    4//-1//47 // M-Bus (free)
-  #define DM_P1    2//-1//48 // M-Bus (free)
+  #define PROFILE_NAME "M5Tab5 / ESP32 P4" // Currently broken
+  #define DP_P0   53 // PortA NOTE: pin >= 32
+  #define DM_P0   54 // PortB NOTE: pin >= 32
+  #define DP_P1   -1// 4//-1//47 // M-Bus (free) NOTE: pin >= 32
+  #define DM_P1   -1// 2//-1//48 // M-Bus (free) NOTE: pin >= 32
   #define DP_P2   -1//17 // M-Bus (free)
   #define DM_P2   -1//16 // M-Bus (PC_IN)
   #define DP_P3   -1//19 // M-Bus (MOSI)
   #define DM_P3   -1//18 // M-Bus (MISO)
 #elif defined ARDUINO_M5STACK_CORES3
+  // NOTE: if USB-CDC is enabled (runs on core 1) pin USB-Soft-Host to core 0
   #include <M5Unified.h> // CoreS3 need some registers poked to power the PortA while charging
-  #define PROFILE_NAME "M5Stack CoreS3 (PORTB)"
-  #define DP_P0   9 // portb
-  #define DM_P0   8 // portb
-  #define DP_P1  -1 // 1 // porta
-  #define DM_P1  -1 // 2 // porta
-  #define DP_P2  -1 // 18 // portc
-  #define DM_P2  -1 // 17 // portc
+  #define PROFILE_NAME "M5Stack CoreS3"
+  #define DP_P0   9 // PortB
+  #define DM_P0   8 // PortB
+  #define DP_P1   1 // PortA
+  #define DM_P1   2 // PortA
+  #define DP_P2   18 // PortC
+  #define DM_P2   17 // PortC
   #define DP_P3  -1
   #define DM_P3  -1
 #else // defined CONFIG_IDF_TARGET_ESP32
@@ -116,17 +115,17 @@
   #define DM_P2  19 // -1 to disable
   #define DP_P3  13 // -1 to disable
   #define DM_P3  15 // -1 to disable
+  // #define DP_P3  33 // NOTE: pin >= 32
+  // #define DM_P3  32 // NOTE: pin >= 32
 #endif
 
 
-// static int8_t myListenUSBPort = -1;
-// uint16_t myIDVendor = 0x1c4f;
-// uint16_t myIDProduct = 0x0002;
+static bool device_detected = false;
 
-static void onDeviceDetect( uint8_t usbNum, void * dev )
+static void onDeviceDetect( uint8_t usbNum, usb_dev_descriptor_t* dev )
 {
   auto device = (usb_dev_descriptor_t*)dev;
-  printf("New device detected on USB#%d\n", usbNum);
+  printf("**************New device detected on USB#%d\n", usbNum);
   printf("desc.bcdUSB             = 0x%04x\n", device->bcdUSB);
   printf("desc.bDeviceClass       = 0x%02x\n", device->bDeviceClass);
   printf("desc.bDeviceSubClass    = 0x%02x\n", device->bDeviceSubClass);
@@ -139,18 +138,15 @@ static void onDeviceDetect( uint8_t usbNum, void * dev )
   printf("desc.iProduct           = 0x%02x\n", device->iProduct);
   printf("desc.iSerialNumber      = 0x%02x\n", device->iSerialNumber);
   printf("desc.bNumConfigurations = 0x%02x\n", device->bNumConfigurations);
-  // if( device->iProduct == myIDProduct && device->iManufacturer == myIDVendor ) {
-  //   myListenUSBPort = usbNum;
-  // }
+  device_detected = true;
 }
 
 
-static void onData(uint8_t usbNum, uint8_t byte_depth, uint8_t* data, uint8_t data_len)
+static void onInterfaceData(uint8_t usbNum, int ifaceNum, int edpCount, hid_msg_t* hidMsg)
 {
-  // if( myListenUSBPort != usbNum ) return;
-  printf("in: ");
-  for(int k=0;k<data_len;k++) {
-    printf("0x%02x ", data[k] );
+  printf("Port: %d, iface: %d/%d ", usbNum, ifaceNum, edpCount);
+  for( int k = 0; k < hidMsg->len; k++ ) {
+    printf("0x%02x ", hidMsg->data[k] );
   }
   printf("\n");
 }
@@ -158,7 +154,7 @@ static void onData(uint8_t usbNum, uint8_t byte_depth, uint8_t* data, uint8_t da
 
 static void onDisconnectCb( uint8_t portnum )
 {
-  printf("USB#%d disconnected\n", portnum);
+  printf("***************USB#%d disconnected\n", portnum);
 }
 
 
@@ -173,7 +169,7 @@ usb_pins_config_t USH_Pins_Config =
 
 void setup()
 {
-  //Serial.begin(115200);
+  Serial.begin(115200);
 
   #if __has_include(<M5Unified.h>)
     M5.begin();
@@ -181,21 +177,46 @@ void setup()
     M5.Power.setExtOutput(true, m5::ext_port_mask_t::ext_PA);
   #endif
 
-  delay(1000);
+  #if defined DEBUG_ALL
+    while( Serial.available() ) Serial.read(); // clear serial buffer from any garbage
+    delay(1000);
+  #endif
 
   printf("USB Soft Host Test for %s\n", PROFILE_NAME );
-  // USH.setTaskCore( 0 );
-  // USH.setBlinkPin( (gpio_num_t) 2 );
-  USH.setOnConfigDescCb( Default_USB_ConfigDescCB );
-  USH.setOnIfaceDescCb( Default_USB_IfaceDescCb );
-  USH.setOnHIDDevDescCb( Default_USB_HIDDevDescCb );
-  USH.setOnEPDescCb( Default_USB_EPDescCb );
-  USH.setOndisconnectCb( onDisconnectCb );
-  USH.setTaskCore( xPortGetCoreID() );
-  USH.setTaskPriority( 16 ); // NOTE: set higher priority value if device detection stutters
 
-  if( ! USH.init( USH_Pins_Config, onDeviceDetect, onData ) )
+  // USH.setBlinkPin( (gpio_num_t) 2 );
+  // USH.setOnConfigDescCb( Default_USB_ConfigDescCB );
+  // USH.setOnIfaceDescCb( Default_USB_IfaceDescCb );
+  // USH.setOnHIDDevDescCb( Default_USB_HIDDevDescCb );
+  // USH.setOnEPDescCb( Default_USB_EPDescCb );
+
+  USH.setOnDisconnectCb( onDisconnectCb );
+  USH.setOnDataCb( onInterfaceData );
+  USH.setOndetectCb( onDeviceDetect );
+
+  // Hardcoded here, but the value could be read from a persistent storage like NVS
+  // Also see USH.getCalibration() block after USH.init()
+  // uint8_t my_saved_calibration_value = 13; // e.g. int16_t maybe_calibration_value = Preferences.getShort("ush.calibration", -1);
+  // USH.setCalibration( my_saved_calibration_value );
+
+  // USH.setTaskCore( xPortGetCoreID() ); // Default=ARDUINO_RUNNING_CORE, core 1 recommended unless USB-CDC is enabled
+  // USH.setTaskPriority( 16 ); // Default=5. Set higher if detection stutters (enumeration storm), or lower if detection lags.
+  // USH.setTimerPriority( 3 ); // Default=3. Lower = less precision. Don't go higher or it gets crashy.
+
+  if( ! USH.init( USH_Pins_Config ) ) {
     printf("USB Soft Host init Failed :(\n");
+    while(1) vTaskDelay(1);
+  }
+
+  // int16_t maybe_calibration_value = USH.getCalibration();
+  // if( maybe_calibration_value >= 0 ) {
+  //   uint8_t calibration_value = maybe_calibration_value & 0xff;
+  //   printf("Calibration value: 0x%02x\n",  calibration_value);
+  //   // Save the value to some persistent storage like NVS, and on next boot the calibration will be skipped.
+  //   // e.g. Preferences.setShort("ush.calibration", calibration_value);
+  // }
+
+
 }
 
 void loop()
