@@ -4,16 +4,8 @@
 #include <sdkconfig.h>
 #include "esp_idf_version.h"
 
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
-#include "freertos/queue.h"
-
 #if !defined ESP_IDF_VERSION_MAJOR || (defined ESP_IDF_VERSION_MAJOR && (ESP_IDF_VERSION_MAJOR < 5 || (ESP_IDF_VERSION_MAJOR == 5 && ESP_IDF_VERSION_MINOR < 5)))
   #error "ESP32-USB-Soft-Host requires esp-idf 5.5.x or newer"
-#endif
-
-#if ESP_IDF_VERSION_MINOR > 5
-  #warning "ESP32-USB-Soft-Host is broken with esp-idf 6.x"
 #endif
 
 #if ARDUHAL_LOG_LEVEL >= ARDUHAL_LOG_LEVEL_DEBUG
@@ -23,13 +15,20 @@
 // Figure out what kind of 'nop' provider will be used in our cpuDelay().
 // ESP32 classic has memory protection disabled and MALLOC_CAP_EXEC available, but other models don't.
 // With MALLOC_CAP_EXEC, a single block of N*asm nop's is pushed in an executable memory segment.
-// Without MALLOC_CAP_EXEC, 256*nop_pad functions are put in IRAM, and only one of them will be used after calibration.
-// Opcodes for both Xtensa and RISCV are provided so that this library can be used with a custom arduino core where
+// Without MALLOC_CAP_EXEC, one of these is picked:
+//  - 256*nop_pad functions are put in IRAM, only one of them will be used after calibration. Adds ~10 ticks overhead.
+//  - plain esp_cpu_get_cycle_count() loop, for compatibility (e.g. ESP32P4) but smaller resolution.
+// Opcodes for both Xtensa and RISCV are provided so that this library can be used with a custom arduino esp32 core when
 // memory protection is explicitely disabled.
-#if (!defined CONFIG_IDF_TARGET_ESP32 && ! defined CONFIG_IDF_TARGET_ESP32C3) || defined CONFIG_ESP_SYSTEM_MEMPROT_FEATURE
-  // memprot is enabled, MALLOC_CAP_EXEC isn't available :(
-  // Use the array of asm nop's from nops.hpp
+#if defined CONFIG_IDF_TARGET_ESP32 || (defined CONFIG_IDF_TARGET_ESP32C3 && !defined CONFIG_ESP_SYSTEM_MEMPROT_FEATURE)
+  // Memprot is disabled, MALLOC_CAP_EXEC is available.
+  #define USH_USE_ASM_NOPS
+#elif defined CONFIG_IDF_TARGET_ESP32S3
+  // Use the nops[256] array from nops.hpp.
   #define USH_USE_NOP_PAD
+#else
+  // Use an esp_cpu_get_cycle_count() loop -> ~1.5% precision loss but compatible with every ESP32.
+  #define USH_USE_CPU_CYCLES
 #endif
 
 // Uncomment this to contemplate the broken state of this library's implementation of dedic_gpio
@@ -40,8 +39,6 @@
   extern int debug_buffer_full;
 #endif
 
-// // Per-SOC pin informations to discriminate unusable (input-only) pins
-// #include "./ush_pins.h"
 
 #define TIMER_INTERVAL0_SEC   (0.001) // sample test interval for the first timer
 // non configured device -  must be zero

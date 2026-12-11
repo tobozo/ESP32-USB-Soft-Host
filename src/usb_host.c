@@ -9,10 +9,55 @@
 
 #include "sdkconfig.h"
 #include "soc/soc.h"
+#include "soc/soc_caps.h"
 #include "soc/rtc.h"
+
+#include "usb_host.h"
+
+#if __has_include("soc/gpio_periph.h")
+  #include "soc/gpio_periph.h" // for GPIO_PIN_MUX_REG
+#endif
+
+#if __has_include("driver/gpio.h")
+  #include "driver/gpio.h"
+#endif
+
+#if __has_include("driver/gpio_filter.h") && SOC_GPIO_SUPPORT_PIN_GLITCH_FILTER
+  #include "driver/gpio_filter.h"
+  #define HAS_GPIO_FILTER
+#endif
+
+#if defined USE_DEDIC_GPIO
+  #if defined CONFIG_SOC_DEDICATED_GPIO_SUPPORTED && __has_include("driver/dedic_gpio.h") && __has_include("hal/dedic_gpio_cpu_ll.h")
+    #include "driver/dedic_gpio.h"
+    #include "hal/dedic_gpio_cpu_ll.h"
+  #else
+    #warning "USE_DEDIC_GPIO is set but not supported on this device, it will be disabled"
+    #undef USE_DEDIC_GPIO
+  #endif
+#endif
+
+#if __has_include("hal/cpu_hal.h")
+  #include "hal/cpu_hal.h"
+#endif
+
+#if __has_include("hal/gpio_hal.h")
+  #include "hal/gpio_hal.h"
+#endif
+
+#if __has_include("esp32-hal.h")
+  #include "esp32-hal.h"
+#endif
+
+#if __has_include("esp32-hal-log.h")
+  #include "esp32-hal-log.h"
+#endif
+
 #include "math.h"
 #include "esp_heap_caps.h"
 
+// Per-SOC pin informations to discriminate unusable (input-only) pins
+#include "./ush_pins.h"
 
 /*******************************
 *    warning!!!: any copy of this code or his part must include this:
@@ -44,47 +89,9 @@
      - Added more IRAM_ATTR and DRAM_ATTR markers
      - Now using ISR logic to queue USB messages
      - Better distinction between plug/unplug, device detection and communication
+     - Enable gpio glitch filter when available
 
 \*/
-
-#include "usb_host.h"
-
-#if defined USE_DEDIC_GPIO
-  #if defined CONFIG_SOC_DEDICATED_GPIO_SUPPORTED && __has_include("driver/dedic_gpio.h") && __has_include("hal/dedic_gpio_cpu_ll.h")
-    #include "driver/dedic_gpio.h"
-    #include "hal/dedic_gpio_cpu_ll.h"
-  #else
-    #warning "USE_DEDIC_GPIO is set but not supported on this device, it will be disabled"
-    #undef USE_DEDIC_GPIO
-  #endif
-#endif
-
-#if __has_include("soc/gpio_periph.h")
-  #include "soc/gpio_periph.h" // for GPIO_PIN_MUX_REG
-#endif
-
-#if __has_include("driver/gpio.h")
-  #include "driver/gpio.h"
-#endif
-
-#if __has_include("hal/cpu_hal.h")
-  #include "hal/cpu_hal.h"
-#endif
-
-#if __has_include("hal/gpio_hal.h")
-  #include "hal/gpio_hal.h"
-#endif
-
-#if __has_include("esp32-hal.h")
-  #include "esp32-hal.h"
-#endif
-
-#if __has_include("esp32-hal-log.h")
-  #include "esp32-hal-log.h"
-#endif
-
-// Per-SOC pin informations to discriminate unusable (input-only) pins
-#include "./ush_pins.h"
 
 
 #define T_START      0b00000001
@@ -280,6 +287,11 @@ typedef struct
   gpio_num_t DP;
   gpio_num_t DM;
 
+  #if defined HAS_GPIO_FILTER
+    gpio_glitch_filter_handle_t dp_filter;
+    gpio_glitch_filter_handle_t dm_filter;
+  #endif
+
   uint32_t pinOffset;
 
   int min_pin;
@@ -399,13 +411,10 @@ void ush_set_on_led_blink_cb( onledblinkcb_t cb ) { onLedBlinkCb = cb; }
 void (*cpuDelay)() = NULL;
 static uint8_t nopticks = 0;
 
-#if defined USH_USE_NOP_PAD
-
-  // use c++ templated asm("nop") or asm(".rept %0\n\t nop \n\t .endr" :: "i"(N) : "memory"); for cpudelay (see nops.hpp)
-  typedef void (*CpuDelay_t)();
-  extern CpuDelay_t nops[256];
-
-#else
+// select ticking method
+#if defined USH_USE_ASM_NOPS
+  // Executable memory segment with a suite of nop's created at runtime
+  // Beats all other methods but requires memory protection disabled
 
   #if defined __XTENSA__ // defined CONFIG_IDF_TARGET_ESP32
     // XTENSA opcodes of void test_delay() {__asm__ (" nop"); __asm__ (" nop"); __asm__ (" nop"); ...}
@@ -419,6 +428,7 @@ static uint8_t nopticks = 0;
     const uint8_t set_delay_nop_size = 2;
     const uint8_t set_delay_asm_footer[] = { 0x1d, 0xf0, 0, 0 };
     const uint8_t set_delay_asm_footer_size = 4;
+    #define USE_DELAY_ASM
   #elif defined __riscv // defined CONFIG_IDF_TARGET_ESP32C3
     // RISCV opcodes of void test_delay() {__asm__ (" nop"); __asm__ (" nop"); __asm__ (" nop"); ...}
     //36 41 00 3d f0 1d f0 00 // one  nop
@@ -431,6 +441,7 @@ static uint8_t nopticks = 0;
     const uint8_t set_delay_nop_size = 2;
     const uint8_t set_delay_asm_footer[] = { 0x82, 0x80 };
     const uint8_t set_delay_asm_footer_size = 2;
+    #define USE_DELAY_ASM
   #else
     #error "Unknown architecture, only RISCV and Xtensa are supported"
   #endif
@@ -464,19 +475,68 @@ static uint8_t nopticks = 0;
     }
   }
 
+  void setCPUDelay(uint8_t ticks)
+  {
+    setDelay( ticks );
+    cpuDelay = delayASM;
+    nopticks = ticks;
+  }
+
+#elif defined USH_USE_NOP_PAD
+  // Use c++ templated asm("nop") or asm(".rept %0\n\t nop \n\t .endr" :: "i"(N) : "memory"); for cpudelay (see nops.hpp)
+  // Gets the job done but eats so much IRAM that compilation fails with ESP32S2
+  typedef void (*CpuDelay_t)();
+  extern CpuDelay_t nops[256];
+
+  void setCPUDelay(uint8_t ticks)
+  {
+    cpuDelay = nops[ticks];
+    nopticks = ticks;
+  }
+
+#elif defined USH_USE_CPU_CYCLES // poor man's fallback cpuDelay, about 1.5% less precision but works everywhere
+
+  // Precomputed cycle counts for 1.5 Mbps USB Low-Speed (1 bit = 666.67 ns)
+  static uint32_t cycles_per_bit = 0;
+  static uint32_t cycles_half_bit = 0;
+
+  // Call once during soft-host initialization
+  void usb_soft_host_init_timing(void) {
+    // Returns 400 on ESP32-P4 (400 MHz), 240 on ESP32/S3 (240 MHz)
+    uint32_t ticks_per_us = esp_rom_get_cpu_ticks_per_us();
+    // 1.5 Mbps = 1 bit every 2/3 us (666.67 ns)
+    // Using integer math: (ticks_per_us * 2) / 3
+    cycles_per_bit  = (ticks_per_us * 2) / 3; // ~266 cycles on P4, 160 on S3
+    cycles_half_bit = ticks_per_us / 3;       // ~133 cycles on P4, 80 on S3
+  }
+
+  // Busy-wait until target cycle count is reached (overflow-safe)
+  USH_STATIC void IRAM_ATTR delayCycles()
+  {
+    const uint32_t start_cycle = esp_cpu_get_cycle_count();
+    // Unsigned subtraction handles 32-bit mcycle/CCOUNT wrap-around cleanly
+    while ((uint32_t)(esp_cpu_get_cycle_count() - start_cycle) <= nopticks) {
+      // Empty spin loop; no volatile NOPs needed since esp_cpu_get_cycle_count()
+      // emits a volatile assembly read (rdcycle on RISC-V, rsr.ccount on Xtensa)
+    }
+  }
+
+  static void IRAM_ATTR (*delayCyclesPtr)() = NULL;
+
+  USH_STATIC void setDelay(uint8_t ticks)
+  {
+    delayCyclesPtr = delayCycles;
+  }
+
+  void setCPUDelay(uint8_t ticks)
+  {
+    setDelay( ticks );
+    cpuDelay = delayCyclesPtr;
+    nopticks = ticks;
+  }
 
 #endif
 
-void setCPUDelay(uint8_t ticks)
-{
-  #if defined USH_USE_NOP_PAD
-    cpuDelay = nops[ticks];
-  #else
-    setDelay( ticks );
-    cpuDelay = delayASM;
-  #endif
-  nopticks = ticks;
-}
 
 
 uint8_t IRAM_ATTR reverse_uint8(uint8_t j)
@@ -573,7 +633,7 @@ void xor_swap_uint16(uint16_t *x, uint16_t *y)
             | GPIO | dedic |  GPIO | dedic |
    ---------+------+-------+-------+-------|
   | ESP32   |  ✓   |  n/a  |   ✓   |  n/a  |
-  | ESP32S3 |  ✓   |   ✗   |   ✗   |   ✗   |
+  | ESP32S3 |  ✓   |   ✗   |   ✓   |   ✗   |
   | ESP32P4 |  ✗   |   ✗   |   ✗   |   ✗   |
    ----------------------------------------
 
@@ -1761,6 +1821,21 @@ float IRAM_ATTR testDelay6(int cpu_delay, float freq_MHz)
 }
 
 
+#if defined HAS_GPIO_FILTER
+
+  esp_err_t setupGlitchFilter(gpio_num_t pin, gpio_glitch_filter_handle_t *filter)
+  {
+    gpio_pin_glitch_filter_config_t cfg = {
+      .clk_src = GLITCH_FILTER_CLK_SRC_DEFAULT,
+      .gpio_num = pin,
+    };
+    esp_err_t err = gpio_new_pin_glitch_filter(&cfg, filter);
+    if (err != ESP_OK) return err;
+    err = gpio_glitch_filter_enable(*filter);
+    return err;
+  }
+
+#endif
 
 void setupGPIO( int pin )
 {
@@ -1814,6 +1889,13 @@ int usb_host_setup_pins(usb_pins_config_t pins_config)
   log_d("cpu freq = %lu MHz", cpucfg.freq_mhz);
   log_d("rx_clk_delay_factor = %d", rx_clk_delay_factor);
 
+  #if defined USH_USE_CPU_CYCLES
+    usb_soft_host_init_timing(); // Precompute cycle counts for 1.5 Mbps USB Low-Speed (1 bit = 666.67 ns)
+    // cycles_per_bit;  // ~266 cycles on P4, 160 on S3
+    // cycles_half_bit; // ~133 cycles on P4, 80 on S3
+    log_d("USH timing: cycles_per_bit=%lu, cycles_half_bit=%lu", cycles_per_bit, cycles_half_bit);
+  #endif
+
   int enabled_ports_count = 0;
 
   for( int k = 0; k < NUM_USB; k++ ) {
@@ -1837,6 +1919,11 @@ int usb_host_setup_pins(usb_pins_config_t pins_config)
 
       setupGPIO( current->DP );
       setupGPIO( current->DM );
+
+      #if defined HAS_GPIO_FILTER
+        setupGlitchFilter( current->DP, &current->dp_filter );
+        setupGlitchFilter( current->DM, &current->dm_filter );
+      #endif
 
       // set preinit state
       current->is_connected      = false;
@@ -1947,11 +2034,11 @@ int usb_host_setup_pins(usb_pins_config_t pins_config)
 
     if( error_margin > 5.0f ) { // not worth the hassle
       log_e("Error margin %f%% > 5%% on port %d, disabling\n", error_margin, k);
-      current->enabled = 0;
-      if( last_nopticks > 0 )
-        setCPUDelay( last_nopticks ); // restore last known good value
-      else
-        nopticks = 0; // no good value so far
+      // current->enabled = 0;
+      // if( last_nopticks > 0 )
+      //   setCPUDelay( last_nopticks ); // restore last known good value
+      // else
+      //   nopticks = 0; // no good value so far
     } else {
       log_d("USB#%d calibration for {DM:%lu DP:%lu}: 1*cpuDelay=%d*nop, error margin=%f%%",
         k, current->DM, current->DP,

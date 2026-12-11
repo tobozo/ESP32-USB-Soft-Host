@@ -1,7 +1,7 @@
 
 #include "./ESP32-USBSoftHost.hpp"
 
-#if (!defined CONFIG_IDF_TARGET_ESP32 && ! defined CONFIG_IDF_TARGET_ESP32C3) || defined CONFIG_ESP_SYSTEM_MEMPROT_FEATURE
+#if defined USH_USE_NOP_PAD // (!defined CONFIG_IDF_TARGET_ESP32 && !defined CONFIG_IDF_TARGET_ESP32C3 && !defined CONFIG_IDF_TARGET_ESP32P4) || defined CONFIG_ESP_SYSTEM_MEMPROT_FEATURE
   // this uses a lot of IRAM
   #include "nops.hpp"
 #endif
@@ -160,7 +160,7 @@ int USB_SOFT_HOST::timerInit()
   [[maybe_unused]] constexpr const char* TAG = "USH Init";
   [[maybe_unused]] esp_err_t ret = ESP_OK;
   // Create a timer instance
-  ESP_GOTO_ON_ERROR(gptimer_new_timer(&timer_config, &gptimer), err, TAG, "Failed to create new timer");
+  ESP_GOTO_ON_ERROR(gptimer_new_timer(&timer_config, &gptimer), err, TAG, "Failed to create new timer, priority too high?");
   // Set the timer's alarm action
   ESP_GOTO_ON_ERROR(gptimer_set_alarm_action(gptimer, &alarm_config), err, TAG, "Failed to set timer alarm action");
   // Register timer event callback functions, allowing user context to be carried
@@ -202,6 +202,15 @@ bool USB_SOFT_HOST::preInit()
   #if defined DEBUG_ALL
   else {
     log_d("Checking available USB Delays");
+
+    #if defined USH_USE_ASM_NOPS
+      log_d("USH_USE_ASM_NOPS: cpuDelay() will use MALLOC_CAP_EXEC.");
+    #elif defined USH_USE_NOP_PAD
+      log_d("USH_USE_NOP_PAD: cpuDelay() will use the nops[256] array.");
+    #elif defined USH_USE_CPU_CYCLES
+      log_d("USH_USE_CPU_CYCLES: cpuDelay() will use esp_cpu_get_cycle_count() and suffer ~1.5%% precision loss.");
+    #endif
+
     static portMUX_TYPE spinlock = portMUX_INITIALIZER_UNLOCKED;
 
     // TODO: sort ascending
