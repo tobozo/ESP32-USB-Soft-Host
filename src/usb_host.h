@@ -20,6 +20,19 @@
   #define DEBUG_ALL
 #endif
 
+// Figure out what kind of 'nop' provider will be used in our cpuDelay().
+// ESP32 classic has memory protection disabled and MALLOC_CAP_EXEC available, but other models don't.
+// With MALLOC_CAP_EXEC, a single block of N*asm nop's is pushed in an executable memory segment.
+// Without MALLOC_CAP_EXEC, 256*nop_pad functions are put in IRAM, and only one of them will be used after calibration.
+// Opcodes for both Xtensa and RISCV are provided so that this library can be used with a custom arduino core where
+// memory protection is explicitely disabled.
+#if (!defined CONFIG_IDF_TARGET_ESP32 && ! defined CONFIG_IDF_TARGET_ESP32C3) || defined CONFIG_ESP_SYSTEM_MEMPROT_FEATURE
+  // memprot is enabled, MALLOC_CAP_EXEC isn't available :(
+  // Use the array of asm nop's from nops.hpp
+  #define USH_USE_NOP_PAD
+#endif
+
+
 #include "driver/gptimer.h" // general purpose timer
 
 #if __has_include("soc/gpio_periph.h")

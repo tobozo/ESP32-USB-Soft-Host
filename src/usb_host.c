@@ -380,7 +380,7 @@ void ush_set_on_led_blink_cb( onledblinkcb_t cb ) { onLedBlinkCb = cb; }
 void (*cpuDelay)() = NULL;
 static uint8_t nopticks = 0;
 
-#if defined CONFIG_ESP_SYSTEM_MEMPROT_FEATURE // can't use MALLOC_CAP_EXEC
+#if defined USH_USE_NOP_PAD
 
   // use c++ templated asm("nop") or asm(".rept %0\n\t nop \n\t .endr" :: "i"(N) : "memory"); for cpudelay (see nops.hpp)
   typedef void (*CpuDelay_t)();
@@ -450,11 +450,11 @@ static uint8_t nopticks = 0;
 
 void setCPUDelay(uint8_t ticks)
 {
-  #if !defined CONFIG_ESP_SYSTEM_MEMPROT_FEATURE
+  #if defined USH_USE_NOP_PAD
+    cpuDelay = nops[ticks];
+  #else
     setDelay( ticks );
     cpuDelay = delayASM;
-  #else
-    cpuDelay = nops[ticks];
   #endif
   nopticks = ticks;
 }
