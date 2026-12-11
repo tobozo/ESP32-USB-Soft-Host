@@ -31,8 +31,9 @@
   #define USH_USE_CPU_CYCLES
 #endif
 
-// Uncomment this to contemplate the broken state of this library's implementation of dedic_gpio
-// #define USE_DEDIC_GPIO
+#if defined CONFIG_SOC_DEDICATED_GPIO_SUPPORTED
+  #define USE_DEDIC_GPIO
+#endif
 
 #if defined DEBUG_ALL
   void print_debug_states();

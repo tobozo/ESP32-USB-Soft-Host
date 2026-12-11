@@ -84,7 +84,7 @@
      - Switched more SOCs to templated nop's for cpuDelay (only ESP32 and ESP32C3+memprot_disabled are using MALLOC_CAP_EXEC)
      - Added per-soc lookup matrixes for pin number discrimination at runtime
      - Added logic to handle pins higher than 31
-     - Enable `#define USE_DEDIC_GPIO` branch to test experimental dedic_gpio* support (i.e. with any ESP32 model except the classic)
+     - Enabled dedic_gpio* support where available
      - Fixed occasional enumeration storms by moving descriptor callbacks outside the state machine
      - Added more IRAM_ATTR and DRAM_ATTR markers
      - Now using ISR logic to queue USB messages
@@ -625,7 +625,9 @@ void xor_swap_uint16(uint16_t *x, uint16_t *y)
 
 /*\
 
-  NOTE: Dedicated gpio is only being researched because direct GPIO access from this library is broken with esp-idf 6.x except for ESP32 classic.
+
+  *GPIO: direct writes to GPIO registers
+  *dedic: low level writes to dedicated gpio bundle
 
              ------------------------------
             |   idf v5.x   |    idf v6.x   |
@@ -633,8 +635,8 @@ void xor_swap_uint16(uint16_t *x, uint16_t *y)
             | GPIO | dedic |  GPIO | dedic |
    ---------+------+-------+-------+-------|
   | ESP32   |  ✓   |  n/a  |   ✓   |  n/a  |
-  | ESP32S3 |  ✓   |   ✗   |   ✓   |   ✗   |
-  | ESP32P4 |  ✗   |   ✗   |   ✗   |   ✗   |
+  | ESP32S3 |  ✓   |   ✓   |   ✓   |   ✓   |
+  | ESP32P4 |  ✗   |   ✓   |   ✗   |   ✓   |
    ----------------------------------------
 
 \*/
@@ -687,6 +689,9 @@ void xor_swap_uint16(uint16_t *x, uint16_t *y)
     for( int i = 0; i < NUM_USB; i++ ) {
       if( usb_ports[i].enabled ) {
         usb_ports[i].out_ll_mask = usb_ports[i].in_mask << usb_bundle_out_offset;
+        // Force OEN to be controlled by GPIO_ENABLE_W1TS/W1TC instead of the dedicated peripheral
+        GPIO.func_out_sel_cfg[usb_ports[i].DM].oen_sel = 1;
+        GPIO.func_out_sel_cfg[usb_ports[i].DP].oen_sel = 1;
       }
     }
 
@@ -703,7 +708,6 @@ void xor_swap_uint16(uint16_t *x, uint16_t *y)
 
 
   // Assign indexed pins masks for dedic_gpio_*
-  // TODO: Fix this?
   USH_STATIC int setDedicGPIOMasks(sUsbCont_t* usb_port)
   {
     static int active_port_idx = 0;
@@ -818,7 +822,7 @@ USH_STATIC IRAM_ATTR void GPIOWriteHigh(uint32_t pin)
 
 USH_STATIC IRAM_ATTR void setDMHighDPLow() // when in output mode
 {
-  #if defined USE_DEDIC_GPIO // TODO: Fix this
+  #if defined USE_DEDIC_GPIO
     ush_write_ll_dm_dp(current, 1, 0);
   #else
     GPIOWriteHigh(current->DM);
@@ -829,7 +833,7 @@ USH_STATIC IRAM_ATTR void setDMHighDPLow() // when in output mode
 
 USH_STATIC IRAM_ATTR void setDMLowDPLow() // when in output mode
 {
-  #if defined USE_DEDIC_GPIO // TODO: Fix this
+  #if defined USE_DEDIC_GPIO
     ush_write_ll_dm_dp(current, 0, 0);
   #else
     GPIOWriteLow(current->DM);
@@ -840,49 +844,33 @@ USH_STATIC IRAM_ATTR void setDMLowDPLow() // when in output mode
 
 USH_STATIC IRAM_ATTR void setGPIOModeInput()
 {
-  // #if defined USE_DEDIC_GPIO
-  //   // although 2x slower than the #else branch, this doesn't need "if(pin<32)" logic
-  //   gpio_ll_input_enable(&GPIO, current->DP);
-  //   gpio_ll_input_enable(&GPIO, current->DM);
-  //   gpio_ll_output_disable(&GPIO, current->DP);
-  //   gpio_ll_output_disable(&GPIO, current->DM);
-  // #else
-    PIN_INPUT_ENABLE(GPIO_PIN_MUX_REG[current->DP]);
-    PIN_INPUT_ENABLE(GPIO_PIN_MUX_REG[current->DM]);
-    if( current->DP < 32 && current->DM < 32 )
-      GPIO_DMODE_INPUT = /*current->in_mask; //*/ (1ull << current->DP) | (1ull << current->DM);
-    #if SOC_GPIO_PIN_COUNT > 31
-    else if( current->DP < SOC_GPIO_PIN_COUNT && current->DM < SOC_GPIO_PIN_COUNT )
-      GPIO_DMODE_INPUT1 = /*current->in_mask;//*/ (1ull << (current->DP - 32)) | (1ull << (current->DM - 32));
-    #endif
-  // #endif
+  PIN_INPUT_ENABLE(GPIO_PIN_MUX_REG[current->DP]);
+  PIN_INPUT_ENABLE(GPIO_PIN_MUX_REG[current->DM]);
+  if( current->DP < 32 && current->DM < 32 )
+    GPIO_DMODE_INPUT = /*current->in_mask; //*/ (1ull << current->DP) | (1ull << current->DM);
+  #if SOC_GPIO_PIN_COUNT > 31
+  else if( current->DP < SOC_GPIO_PIN_COUNT && current->DM < SOC_GPIO_PIN_COUNT )
+    GPIO_DMODE_INPUT1 = /*current->in_mask;//*/ (1ull << (current->DP - 32)) | (1ull << (current->DM - 32));
+  #endif
 }
 
 
 USH_STATIC IRAM_ATTR void setGPIOModeOutput()
 {
-  // #if defined USE_DEDIC_GPIO
-  //   // although 2x slower than the #else branch, this doesn't need "if(pin<32)" logic
-  //   gpio_ll_output_enable(&GPIO, current->DP);
-  //   gpio_ll_output_enable(&GPIO, current->DM);
-  //   gpio_ll_input_disable(&GPIO, current->DP);
-  //   gpio_ll_input_disable(&GPIO, current->DM);
-  // #else
-    if( current->DP < 32 && current->DM <32 )
-      GPIO_DMODE_OUTPUT = /*current->in_mask;//*/ (1ull << (current->DP)) | (1ull << (current->DM));
-    #if SOC_GPIO_PIN_COUNT > 31
-    else if( current->DP < SOC_GPIO_PIN_COUNT && current->DM < SOC_GPIO_PIN_COUNT )
-      GPIO_DMODE_OUTPUT1 = /*current->in_mask;//*/ (1ull << (current->DP - 32)) | (1ull << (current->DM - 32));
-    #endif
-    PIN_INPUT_DISABLE(GPIO_PIN_MUX_REG[current->DP]);
-    PIN_INPUT_DISABLE(GPIO_PIN_MUX_REG[current->DM]);
-  // #endif
+  if( current->DP < 32 && current->DM <32 )
+    GPIO_DMODE_OUTPUT = /*current->in_mask;//*/ (1ull << (current->DP)) | (1ull << (current->DM));
+  #if SOC_GPIO_PIN_COUNT > 31
+  else if( current->DP < SOC_GPIO_PIN_COUNT && current->DM < SOC_GPIO_PIN_COUNT )
+    GPIO_DMODE_OUTPUT1 = /*current->in_mask;//*/ (1ull << (current->DP - 32)) | (1ull << (current->DM - 32));
+  #endif
+  PIN_INPUT_DISABLE(GPIO_PIN_MUX_REG[current->DP]);
+  PIN_INPUT_DISABLE(GPIO_PIN_MUX_REG[current->DM]);
 }
 
 
 USH_STATIC IRAM_ATTR uint32_t GPIOReadIn()
 {
-  #if defined USE_DEDIC_GPIO // TODO: Fix this
+  #if defined USE_DEDIC_GPIO
     uint32_t raw_in = dedic_gpio_cpu_ll_read_in();
     // Shift down to align with the bundle and mask out the other pins
     uint32_t dm_dp_val = (raw_in >> usb_bundle_in_offset) & current->in_mask;
@@ -2163,8 +2151,6 @@ uint8_t usbGetFlags(int _usb_num)
     // re-arm capture
     usb_host_packets_count = 0;
     debug_buffer_full = -1;
-
-
   }
 
 #endif
@@ -2174,7 +2160,6 @@ portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 // USB Host loop: invoked from a 1MHz/1ms gptimer alarm callback
 bool IRAM_ATTR usb_host_loop()
 {
-  //bool parse_desc[4] = {false,false,false,false};
   bool task_awoken = false;
   bool event_detected = false;
   for( int k = 0; k < NUM_USB; k++ ) {
@@ -2183,13 +2168,11 @@ bool IRAM_ATTR usb_host_loop()
 
       portENTER_CRITICAL(&mux);
       usb_dev_state_fsm(); // USB Device State Machine (Enumeration & Power)
-      //usb_phy_pkt_fsm(); // Physical Layer & Packet State Machine (LS / FS)
-      if( usb_phy_pkt_fsm() )
+      if( usb_phy_pkt_fsm() ) // Physical Layer & Packet State Machine (LS / FS)
         task_awoken = true;
       portEXIT_CRITICAL(&mux);
 
       if( current->fsm_state == DEV_CONFIG || current->is_connected != current->was_connected ) {
-        //parse_desc[k] = true;
         event_detected = true;
       }
 
