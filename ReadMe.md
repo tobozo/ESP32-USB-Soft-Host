@@ -10,7 +10,7 @@ However classic ESP32 and chips without native USB-OTG lack built-in USB host ha
 
 ESP32-USB-Soft-Host doesn't fill this gap, but will be able to use one cpu core to emulate a USB-LS host with up to 4 HID devices.
 
-This brings a USB Host to classic ESP32 chips, but also to ESP32 chips with USB-OTG, which can then act simultaneously as USB Host and USB Device (keylogger, wink, wink), see the [compatibility matrix](#Hardware support).
+This brings a USB Host to classic ESP32 chips, but also to ESP32 chips with USB-OTG, which can then act simultaneously as USB Host and USB Device (keylogger, wink, wink), see the [compatibility matrix](#Hardware-support).
 
 ESP32-USB-Soft-Host library is based on [Dmitry Samsonov (@sdima1357)](https://github.com/sdima1357)'s [esp32_usb_soft_host](https://github.com/sdima1357/esp32_usb_soft_host).
 It has been heavily modify to fit the library's needs, but the physical and host state machines remain unchanged.
