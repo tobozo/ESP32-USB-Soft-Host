@@ -2,21 +2,20 @@
 #include <ESP32-USB-Soft-Host.h>
 
 #if defined ARDUINO_LOLIN_S3 || defined ARDUINO_LOLIN_S3_PRO
-
-  #define PROFILE_NAME "LoLin S3"
-  #define DP_P0  15  // always enabled
-  #define DM_P0  16  // always enabled
-  #define DP_P1  -1
-  #define DM_P1  -1
-  #define DP_P2  -1
-  #define DM_P2  -1
-  #define DP_P3  -1
-  #define DM_P3  -1
+  #define PROFILE_NAME "LOLIN S3 Pro"
+  #define DP_P0  15
+  #define DM_P0  16
+  #define DP_P1  17
+  #define DM_P1  18
+  #define DP_P2   4
+  #define DM_P2   5
+  #define DP_P3   6
+  #define DM_P3   7
 
 #elif defined ARDUINO_LOLIN_D32_PRO
   // [KO] 15/13 : unassigned pins seem unresponsive
   // [OK] 22/23 : pins for MOSI/SCK work just fine
-  #define PROFILE_NAME "LoLin D32 Pro"
+  #define PROFILE_NAME "LOLIN D32 Pro"
   #define DP_P0  22  // always enabled
   #define DM_P0  21  // always enabled
   #define DP_P1  -1
