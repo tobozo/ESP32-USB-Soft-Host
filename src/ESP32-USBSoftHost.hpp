@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <sdkconfig.h>
 #include "esp_idf_version.h"
+#include "driver/gptimer.h" // general purpose timer
 
 #define __USB_SOFT_HOST_HPP_
 

@@ -32,30 +32,16 @@
   #define USH_USE_NOP_PAD
 #endif
 
-
-#include "driver/gptimer.h" // general purpose timer
-
-#if __has_include("soc/gpio_periph.h")
-  #include "soc/gpio_periph.h" // for GPIO_PIN_MUX_REG
-#endif
-
-#if __has_include("driver/gpio.h")
-  #include "driver/gpio.h"
-#endif
-
-#include "esp32-hal-log.h"
-
-// Uncomment this to test dedic_gpio
+// Uncomment this to contemplate the broken state of this library's implementation of dedic_gpio
 // #define USE_DEDIC_GPIO
-
 
 #if defined DEBUG_ALL
   void print_debug_states();
   extern int debug_buffer_full;
 #endif
 
-// Per-SOC pin informations to discriminate unusable (input-only) pins
-#include "./ush_pins.h"
+// // Per-SOC pin informations to discriminate unusable (input-only) pins
+// #include "./ush_pins.h"
 
 #define TIMER_INTERVAL0_SEC   (0.001) // sample test interval for the first timer
 // non configured device -  must be zero

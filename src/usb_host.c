@@ -47,7 +47,6 @@
 
 \*/
 
-
 #include "usb_host.h"
 
 #if defined USE_DEDIC_GPIO
@@ -60,12 +59,32 @@
   #endif
 #endif
 
-#ifdef PLATFORMIO
-  #include "esp32-hal.h"
-#else
+#if __has_include("soc/gpio_periph.h")
+  #include "soc/gpio_periph.h" // for GPIO_PIN_MUX_REG
+#endif
+
+#if __has_include("driver/gpio.h")
+  #include "driver/gpio.h"
+#endif
+
+#if __has_include("hal/cpu_hal.h")
   #include "hal/cpu_hal.h"
+#endif
+
+#if __has_include("hal/gpio_hal.h")
   #include "hal/gpio_hal.h"
 #endif
+
+#if __has_include("esp32-hal.h")
+  #include "esp32-hal.h"
+#endif
+
+#if __has_include("esp32-hal-log.h")
+  #include "esp32-hal-log.h"
+#endif
+
+// Per-SOC pin informations to discriminate unusable (input-only) pins
+#include "./ush_pins.h"
 
 
 #define T_START      0b00000001
