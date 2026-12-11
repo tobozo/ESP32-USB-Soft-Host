@@ -2,6 +2,7 @@
 #include <ESP32-USB-Soft-Host.h>
 
 #if defined ARDUINO_LOLIN_S3 || defined ARDUINO_LOLIN_S3_PRO
+  // NOTE: if USB-CDC is enabled (runs on core 1) pin USB-Soft-Host to core 0
   #define PROFILE_NAME "LOLIN S3 Pro"
   #define DP_P0  15
   #define DM_P0  16
@@ -11,7 +12,6 @@
   #define DM_P2   5
   #define DP_P3   6
   #define DM_P3   7
-
 #elif defined ARDUINO_LOLIN_D32_PRO
   // [KO] 15/13 : unassigned pins seem unresponsive
   // [OK] 22/23 : pins for MOSI/SCK work just fine
@@ -93,6 +93,7 @@
   #define DP_P3   -1//19 // M-Bus (MOSI)
   #define DM_P3   -1//18 // M-Bus (MISO)
 #elif defined ARDUINO_M5STACK_CORES3
+  // NOTE: if USB-CDC is enabled (runs on core 1) pin USB-Soft-Host to core 0
   #include <M5Unified.h> // CoreS3 need some registers poked to power the PortA while charging
   #define PROFILE_NAME "M5Stack CoreS3"
   #define DP_P0   9 // portb
@@ -198,7 +199,7 @@ void setup()
   // uint8_t my_saved_calibration_value = 13; // e.g. int16_t maybe_calibration_value = Preferences.getShort("ush.calibration", -1);
   // USH.setCalibration( my_saved_calibration_value );
 
-  //USH.setTaskCore( xPortGetCoreID() ); // Default=ARDUINO_RUNNING_CORE, but core 1 recommended.
+  // USH.setTaskCore( xPortGetCoreID() ); // Default=ARDUINO_RUNNING_CORE, core 1 recommended unless USB-CDC is enabled
   //USH.setTaskPriority( 16 ); // Default=5. Set higher if detection stutters (enumeration storm), or lower if detection lags.
   //USH.setTimerPriority( 3 ); // Default=3. Lower = less precision. Don't go higher or it gets crashy.
 

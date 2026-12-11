@@ -44,7 +44,7 @@ Hardware support
 | Microcontroller | Compatibility   | idf v5   | idf v6   | Comments
 |-----------------|-----------------|----------|----------|----------
 | **ESP32**       | Works           |   ok     |   ok     | Tested on ESP32-Wroom/Wrover and works fine as long as the pins aren't shared (beware of the psram pins!). |
-| **ESP32-S3**    | Works           |   ok     | Fail     | Tested on [M5CoreS3](https://docs.m5stack.com/en/core/CoreS3) (PortB) and [Adafruit ESP32-S3 TFT Feather](https://learn.adafruit.com/adafruit-esp32-s3-tft-feather). |
+| **ESP32-S3**    | Works           |   ok     | needs USB-CDC disabled or core 0 | Tested on [M5CoreS3](https://docs.m5stack.com/en/core/CoreS3) (PortB) and [Adafruit ESP32-S3 TFT Feather](https://learn.adafruit.com/adafruit-esp32-s3-tft-feather). |
 | **ESP32-S2**    | Partial support |   ok     | Untested | Single core, works as long as it's the only task. |
 | **ESP32-C3**    | Partial support |   ok     | Untested | Single core. Untested. |
 | **ESP32-P4**    | In development  | Unstable | Fail     | Tested on M5Stack Tab5 PortA, works erratically, needs improvement. |
