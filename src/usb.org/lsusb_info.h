@@ -182,23 +182,3 @@ const char* bEndpointAddress_to_string( uint8_t address )
   sprintf(ep_str, "EP %d %s", addr.bits.ep_num, addr.bits.dir==0?"OUT":"IN");
   return ep_str;
 }
-
-
-
-const char *bJackType_to_string( uint8_t type )
-{
-  return( type==MIDI_JACK_EMBEDDED) ? "Embedded" : "External";
-}
-
-
-const char *midi_desc_subtype_to_string( uint8_t type )
-{
-  switch(type) {
-    case MIDI_CS_INTERFACE_HEADER  : return "HEADER";
-    case MIDI_CS_INTERFACE_IN_JACK : return "MIDI_IN_JACK";
-    case MIDI_CS_INTERFACE_OUT_JACK: return "MIDI_OUT_JACK";
-    case MIDI_CS_INTERFACE_ELEMENT : return "MIDI_ELEMENT";
-    default: break;
-  }
-  return "";
-}
