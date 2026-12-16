@@ -15,8 +15,9 @@
 #include "soc/clk_tree_defs.h"
 
 
-//static xQueueHandle hid_msg_queue = NULL;
 static xQueueHandle ush_msg_queue = NULL;
+
+//void (*USB_SOFT_HOST::onTaskTick)() = nullptr;
 
 // Calibrating the port is only necessary once per device.
 // While ESP32-USB-Soft-Host doesn't provide persistence,
@@ -35,7 +36,6 @@ int16_t USB_SOFT_HOST::getCalibration()
 }
 
 
-
 volatile uint32_t isr_ticks = 0; // alarm debug: this should be updated a ~1KHz = +1000 every second
 
 static bool IRAM_ATTR ush_timer_on_alarm_cb(gptimer_handle_t timer, const gptimer_alarm_event_data_t *edata, void*)
@@ -46,37 +46,247 @@ static bool IRAM_ATTR ush_timer_on_alarm_cb(gptimer_handle_t timer, const gptime
 }
 
 
+// **************** LED STUFF ***************************
 gpio_num_t USB_SOFT_HOST::blink_gpio = GPIO_NUM_NC;
+void USB_SOFT_HOST::onLedBlinkDefault(uint8_t, int on_off)
+{
+  gpio_set_level(blink_gpio, on_off);
+}
 
-void (*USB_SOFT_HOST::onTick)() = nullptr;
-void USB_SOFT_HOST::setTaskTicker( ush_ontick cb ) { onTick = cb; }
+void USB_SOFT_HOST::setBlinkPin( gpio_num_t pin_number )
+{
+  blink_gpio = pin_number;
+}
 
+volatile bool USB_SOFT_HOST::ush_led_updated[NUM_USB] = {false,false,false,false};
+volatile bool USB_SOFT_HOST::ush_led_update_processed[NUM_USB] = {true,true,true,true};
+volatile int USB_SOFT_HOST::ush_led_value[NUM_USB] = {0,0,0,0};
+volatile int USB_SOFT_HOST::ush_led_update_count[NUM_USB] = {0,0,0,0};
+
+// Called from ISR on HID activity from host FSM, only updates volatile variables, see HIDTask for payload
+void IRAM_ATTR USB_SOFT_HOST::onActivity( uint8_t usb_num, int on_off )
+{
+  usb_num = usb_num%NUM_USB;
+  ush_led_value[usb_num] = on_off;
+  ush_led_updated[usb_num] = true;
+}
+
+
+// *******************************************************
+
+
+
+// callback wrappers
+
+void USB_SOFT_HOST::onPlug( uint8_t usb_num )
+{
+  hid_devices[usb_num%NUM_USB].plugged = true;
+
+  if( callbacks.onPlug )
+    callbacks.onPlug( usb_num );
+}
+
+
+void USB_SOFT_HOST::onUnplug( uint8_t usb_num )
+{
+  if( callbacks.onUnplug )
+    callbacks.onUnplug( usb_num );
+
+  hid_devices[usb_num%NUM_USB].plugged = false;
+}
+
+
+bool USB_SOFT_HOST::_ignore_duplicates[4] = {true, true, true, true};
+
+void USB_SOFT_HOST::onHIDReport( uint8_t usb_num, int iface_num, int edp_num, hid_msg_t* hid_report)
+{
+  usb_num = usb_num%NUM_USB;
+  static hid_msg_t last_report[4] = {0,0,0,0};
+
+  if(_ignore_duplicates[usb_num] && last_report[usb_num].len == hid_report->len && hid_report->len > 0 && memcmp(last_report[usb_num].data, hid_report->data, hid_report->len) == 0) {
+    return;
+  }
+
+  if(_ignore_duplicates[usb_num] && hid_report->len > 0) {
+    memcpy(last_report[usb_num].data, hid_report->data, hid_report->len);
+  }
+
+  if( callbacks.onHIDReport )
+    callbacks.onHIDReport( usb_num, iface_num, edp_num, hid_report );
+}
+
+
+void USB_SOFT_HOST::onDeviceDetect( uint8_t usb_num, usb_dev_descriptor_t* dev_descriptor, const uint8_t*desc_buf, size_t desc_size)
+{
+  if ( ! dev_descriptor ) return;
+
+  hid_devices[usb_num%NUM_USB].dev_desc = *dev_descriptor;
+
+  if( callbacks.onDeviceDetect )
+    callbacks.onDeviceDetect( usb_num, dev_descriptor );
+
+  if( desc_buf && desc_size > 0 ) {
+    onDescriptors( usb_num, desc_buf, desc_size );
+  }
+
+}
+
+
+int USB_SOFT_HOST::onDescriptors( uint8_t usb_num, const uint8_t*desc_buf, size_t buf_size )
+{
+  if( !desc_buf || buf_size == 0 )
+    return 0;
+
+  int edp_num = 0; // reset count before enumeration
+
+  int cfg_num   = 0;
+  int iface_num = 0;
+  int hid_num   = 0;
+  int pos        = 0;
+
+  // NOTE: this should be recursive instead of flattened
+
+  while( pos < buf_size - 2 ) {
+
+    uint8_t len  = desc_buf[pos];
+    uint8_t type = desc_buf[pos+1];
+
+    if( len == 0 ) {
+      pos = buf_size;
+    }
+
+    if( pos + len <= buf_size ) {
+      if( type == 0x2 ) { // Config Descriptor
+        hid_config_descriptor_t* cfg_desc = (hid_config_descriptor_t*)&desc_buf[pos];
+        onConfigDescriptor( usb_num, cfg_num, cfg_desc, len );
+        cfg_num++;
+      } else if( type == 0x4 ) { // Interface Descriptor
+        hid_iface_descriptor_t* intf_desc = (hid_iface_descriptor_t*)&desc_buf[pos];
+        onInterfaceDescriptor( usb_num, cfg_num-1, iface_num, intf_desc, len);
+        iface_num++;
+      } else if( type == 0x21 ) { // iInterface (HID Device Descriptor)
+        hid_dev_descriptor_t* hid_desc = (hid_dev_descriptor_t*)&desc_buf[pos];
+        onDeviceDescriptor( usb_num, cfg_num-1, iface_num-1, hid_num, hid_desc, len);
+        hid_num++;
+      } else if(type == 0x5) { // EndPoint Descriptor
+        hid_endpoint_descriptor_t* edp_desc = (hid_endpoint_descriptor_t*)&desc_buf[pos];
+        onEndpointDescriptor( usb_num, cfg_num-1, iface_num-1, edp_num, edp_desc, len);
+        edp_num++;
+      }
+    }
+    pos += len;
+  }
+
+  if( edp_num > 0 )
+    hid_devices[usb_num%NUM_USB].ready = true;
+  return edp_num;
+}
+
+
+void USB_SOFT_HOST::onConfigDescriptor( uint8_t usb_num, int cfg_num, hid_config_descriptor_t *desc_cfg, size_t len )
+{
+  if( ! desc_cfg ) return;
+  hid_devices[usb_num%NUM_USB].cfg_desc[cfg_num%NUM_CFG_DESC] = *desc_cfg;
+  if( callbacks.onConfigDescriptor )
+    callbacks.onConfigDescriptor( usb_num, cfg_num, desc_cfg, len );
+}
+
+
+void USB_SOFT_HOST::onInterfaceDescriptor( uint8_t usb_num, int cfg_num, int iface_num, hid_iface_descriptor_t* desc_itf, size_t len)
+{
+  if( ! desc_itf ) return;
+  hid_devices[usb_num%NUM_USB].iface_desc[cfg_num%NUM_CFG_DESC][iface_num%NUM_IFACE_DESC] = *desc_itf;
+
+  if( desc_itf->bInterfaceClass == 0x03 ) { // HID
+    if( desc_itf->bInterfaceProtocol == 0x01 ) {
+
+    } else if( desc_itf->bInterfaceProtocol == 0x02 ) {
+
+    }
+  }
+
+  if( callbacks.onInterfaceDescriptor )
+    callbacks.onInterfaceDescriptor( usb_num, cfg_num, iface_num, desc_itf, len );
+}
+
+
+void USB_SOFT_HOST::onDeviceDescriptor( uint8_t usb_num, int cfg_num, int iface_num, int hid_dev_num, hid_dev_descriptor_t*desc_hid, size_t len)
+{
+  if( ! desc_hid ) return;
+  hid_devices[usb_num%NUM_USB].hid_dev_desc[iface_num%NUM_IFACE_DESC][hid_dev_num%NUM_HID_DESC] = *desc_hid;
+
+  // TODO: Parse the HID Report Descriptor (Definitive Identification)
+  //
+  // Because generic controllers often lack proper product strings or reuse random VID/PIDs, read the device's HID Report
+  // Descriptor (bDescriptorType = 0x22) and look for the Usage Page and Usage tags at the top of the descriptor:
+  // • Usage Page (0x05, 0x01): Generic Desktop Controls.
+  // • Usage (0x09, 0x05): Gamepad (specifically what the 0810:e501 reports).
+  // • Usage (0x09, 0x04): Joystick (some generic controllers report as a joystick instead of a gamepad).
+
+  if( callbacks.onDeviceDescriptor )
+    callbacks.onDeviceDescriptor( usb_num, cfg_num, iface_num, hid_dev_num, desc_hid, len );
+}
+
+
+void USB_SOFT_HOST::onEndpointDescriptor( uint8_t usb_num, int cfg_num, int iface_num, int edp_num, hid_endpoint_descriptor_t*edp_desc, size_t len)
+{
+  if( ! edp_desc ) return;
+  hid_devices[usb_num%NUM_USB].hid_edp_desc[iface_num%NUM_IFACE_DESC][edp_num%NUM_EDP_DESC] = *edp_desc;
+
+  if( callbacks.onEndpointDescriptor )
+    callbacks.onEndpointDescriptor( usb_num, cfg_num, iface_num, edp_num, edp_desc, len );
+}
+
+
+void USB_SOFT_HOST::onDisconnect( uint8_t usb_num )
+{
+  auto devices = (ush_hid_full_device_t*)&hid_devices;
+  devices[usb_num%NUM_USB] = ush_hid_full_device_t();
+  if( callbacks.onDisconnect )
+    callbacks.onDisconnect( usb_num );
+}
+
+
+void USB_SOFT_HOST::onData( uint8_t usb_num, uint8_t byte_depth, const uint8_t* data, uint8_t data_len )
+{
+  if( callbacks.onData )
+    callbacks.onData( usb_num, byte_depth, data, data_len );
+}
+
+
+ush_hid_full_device_t USB_SOFT_HOST::hid_devices[4] = {0,0,0,0};
+
+
+// user callbacks
 ush_callbacks_t USB_SOFT_HOST::callbacks = (ush_callbacks_t){
-  .onPlug                = Default_USB_PlugCb,
-  .onUnplug              = Default_USB_UnplugCb,
-  .onInterfaceData       = Default_DataCb, // on keypress/release/push/click/move
-  .onDeviceDetect        = Default_USB_DetectCB,
-  .onConfigDescriptor    = Default_USB_ConfigDescCB,
-  .onInterfaceDescriptor = Default_USB_IfaceDescCb,
-  .onDeviceDescriptor    = Default_USB_HIDDevDescCb,
-  .onEndpointDescriptor  = Default_USB_EPDescCb,
-  .onDisconnect          = Default_USB_DisconnectCB,
-  .onData                = nullptr // kept for DEBUG
+  .onPlug                = defaultOnPlugCb,
+  .onUnplug              = defaultOnUnplugCb,
+  .onHIDReport           = defaultOnDataCb, // on keypress/release/push/click/move
+  .onDeviceDetect        = defaultOnDetectCB,
+  .onConfigDescriptor    = defaultOnConfigDescCB,
+  .onInterfaceDescriptor = defaultOnIfaceDescCb,
+  .onDeviceDescriptor    = defaultOnHIDDevDescCb,
+  .onEndpointDescriptor  = defaultOnEPDescCb,
+  .onDisconnect          = defaultOnDisconnectCB,
+  .onActivity            = nullptr, // led blinker
+  .onData                = nullptr, // kept for DEBUG
+  .onTaskTick            = nullptr, // kept for DEBUG
 };
 
-void USB_SOFT_HOST::setOnDataCb( ush_print cb ) { callbacks.onData = cb; callbacks.onInterfaceData = nullptr; }
-void USB_SOFT_HOST::setOnDataCb( ush_onifacedata cb ) { callbacks.onInterfaceData = cb; callbacks.onData = nullptr; }
+
+// callback setters
+void USB_SOFT_HOST::setOnHIDReport( ush_onhidreport cb ) { callbacks.onHIDReport = cb; callbacks.onData = nullptr; }
+void USB_SOFT_HOST::setOnDataCb( ush_print cb ) { callbacks.onData = cb; callbacks.onHIDReport = nullptr; } // for debug only
 void USB_SOFT_HOST::setOndetectCb( ush_ondetect cb ) { callbacks.onDeviceDetect = cb; }
 void USB_SOFT_HOST::setOnDisconnectCb( ush_ondisconnect cb ) { callbacks.onDisconnect = cb; }
 void USB_SOFT_HOST::setOnConfigDescCb( ush_onconfigdesc cb ) { callbacks.onConfigDescriptor = cb; }
 void USB_SOFT_HOST::setOnIfaceDescCb( ush_onifacedesc cb ) { callbacks.onInterfaceDescriptor = cb; }
 void USB_SOFT_HOST::setOnHIDDevDescCb( ush_onhiddevdesc cb ) { callbacks.onDeviceDescriptor = cb; }
 void USB_SOFT_HOST::setOnEPDescCb( ush_onepdesc cb ) { callbacks.onEndpointDescriptor = cb; }
+void USB_SOFT_HOST::setActivityBlinker( ush_onblinkcb onActivityCB ) { callbacks.onActivity = onActivityCB; ush_set_on_led_blink_cb( onActivity ); }
+void USB_SOFT_HOST::setTaskTicker( ush_ontick cb ) { callbacks.onTaskTick = cb; }
 
-void USB_SOFT_HOST::setBlinkPin( gpio_num_t pin_number ) { blink_gpio = pin_number; }
-void USB_SOFT_HOST::setActivityBlinker( onledblinkcb_t onActivityCB ) { ush_set_on_led_blink_cb( onActivityCB ); }
 
-void USB_SOFT_HOST::onLedBlinkDefault(int on_off) { gpio_set_level(blink_gpio, on_off); }
 
 bool USB_SOFT_HOST::init( usb_pins_config_t pconf )
 {
@@ -107,12 +317,12 @@ bool USB_SOFT_HOST::init( usb_pins_config_t pconf, ush_callbacks_t cbs )
 }
 
 
-bool USB_SOFT_HOST::init( usb_pins_config_t pconf, ush_ondetect onDetectCB, ush_print onDataCB, ush_ontick onTickCB, ush_ondisconnect onDisconnectCB )
+bool USB_SOFT_HOST::init( usb_pins_config_t pconf, ush_ondetect onDetectCB, ush_print onDataCB, ush_ontick onTaskTickCB, ush_ondisconnect onDisconnectCB )
 {
   setOndetectCb( onDetectCB );
   setOnDisconnectCb( onDisconnectCB );
   setOnDataCb( onDataCB );
-  setTaskTicker( onTickCB );
+  setTaskTicker( onTaskTickCB );
   return init(pconf);
 }
 
@@ -213,13 +423,9 @@ bool USB_SOFT_HOST::preInit()
 
     static portMUX_TYPE spinlock = portMUX_INITIALIZER_UNLOCKED;
 
-    // TODO: sort ascending
-    //uint16_t delays[0xff];
-
     // pre-arm cache for nops[0]
     setCPUDelay(0);
     cpuDelay();
-
 
     for( uint8_t i = 0; i < 0xff; i++ )
     {
@@ -233,7 +439,6 @@ bool USB_SOFT_HOST::preInit()
       asm volatile("" ::: "memory");
       portEXIT_CRITICAL(&spinlock);
       uint64_t elapsed = (end-start);
-      //delays[i] = elapsed;
       log_d("Nop[%02x] ~= %llu cycles", i, elapsed);
     }
   }
@@ -253,7 +458,7 @@ bool USB_SOFT_HOST::preInit()
     gpio_set_direction( blink_gpio, GPIO_MODE_OUTPUT);
     if( onLedBlinkCb == NULL ) { // attach a default digitalWrite() blinker if nothing else was set
       log_d("Attaching default led blinker to pin #%d", blink_gpio);
-      ush_set_on_led_blink_cb( onLedBlinkDefault );
+      setActivityBlinker( onLedBlinkDefault );
     }
   }
 
@@ -270,18 +475,23 @@ bool IRAM_ATTR USB_SOFT_HOST::xQueueSender(const ush_q_msg_t *msg)
 }
 
 
-
+// main HID task loop
 void USB_SOFT_HOST::HIDTask(void *arg)
 {
   auto u = (USB_SOFT_HOST*)arg;
-  auto cb = u->callbacks;
+  auto cbs = u->callbacks;
+
+  uint8_t* desc_buf = nullptr;
+  size_t desc_len = 0;
+  tusb_desc_device_t *dev_desc = nullptr;
 
   log_d("Creating message queue (10x %d bytes)", sizeof(ush_q_msg_t));
   ush_set_queue_sender( u->xQueueSender ); // Attach our cpp xQueueSender to the C layer
   ush_msg_queue = xQueueCreate( 100, sizeof(ush_q_msg_t) ); // Create queue
 
   log_d("Setting up pins and calibration");
-  int enabled_ports_count = usb_host_setup_pins( u->usb_pins_config );
+  usb_host_set_pins( u->usb_pins_config );
+  int enabled_ports_count = usb_host_init(); // NOTE: host init should return usb_device_t*
   if( enabled_ports_count <= 0 ) {
     log_e("None of the provided pins are valid, leaving task");
     goto _exit_task;
@@ -297,38 +507,50 @@ void USB_SOFT_HOST::HIDTask(void *arg)
 
   log_d("USB Soft Host is now running on core #%d with timer/task priorities %d/%d\n", u->core, u->timer_int_priority, u->task_priority);
 
-  while(1)
-  {
+  while(1) {
+
     ush_q_msg_t msg;
 
-    while( xQueueReceive(ush_msg_queue, &msg, pdMS_TO_TICKS(10)) == pdTRUE )
-    {
-      switch( msg.type )
-      {
+    if( xQueueReceive(ush_msg_queue, &msg, pdMS_TO_TICKS(10)) == pdTRUE ) {
+
+      switch( msg.type ) {
+
         case USH_PLUG_UNPLUG:
-          if( msg.len == 0) { // unplug event
-            if( cb.onDisconnect ) cb.onDisconnect(msg.port);
-            if( cb.onUnplug ) cb.onUnplug(msg.port);
-            break;
-          } // plug event
-          if( cb.onPlug ) cb.onPlug(msg.port);
+          if( msg.port_enabled == false ) { // unplug event
+            u->onDisconnect( msg.usb_num );
+            u->onUnplug( msg.usb_num );
+          } else // plug event
+            u->onPlug( msg.usb_num );
         break;
         case USH_DISCOVER: // device detected
-          usb_process_port_events(msg.port, &cb);
+          ush_get_descriptors( msg.usb_num, &dev_desc, &desc_buf, &desc_len );
+          if( dev_desc )
+            u->onDeviceDetect( msg.usb_num, dev_desc, desc_buf, desc_len );
         break;
         case USH_HID_MSG: // keypress, release, mouse move, etc, max 64 bytes of data
-          if( cb.onInterfaceData) cb.onInterfaceData(msg.port, msg.intfCnt, msg.epdCnt, msg.hidMsg);
-          else if( cb.onData )    cb.onData( msg.hidMsg->src/4, 32, msg.hidMsg->data, msg.hidMsg->len ); // for debug
+          u->onHIDReport( msg.usb_num, msg.iface_num, msg.edp_num-1, msg.hidMsg );
+          u->onData( msg.iface_num, 32, msg.hidMsg->data, msg.hidMsg->len ); // for debug
         break;
         default: break;
+
+      }
+
+    }
+
+    if( cbs.onActivity ) {
+      for( int p = 0; p < NUM_USB; p++ ) {
+        if( u->ush_led_updated[p] ) {
+          cbs.onActivity( p, u->ush_led_value[p] );
+          u->ush_led_updated[p] = false;
+        }
       }
     }
 
-    if( onTick ) onTick();
+    if( cbs.onTaskTick ) cbs.onTaskTick();
   }
 
   _exit_task:
-  // TODO: clean gptimer   - if( gptimer ) gptimer_stop(gptimer) && gptimer_delete(gptimer)
+  // TODO: stop gptimer    - if( gptimer ) gptimer_stop(gptimer) && gptimer_delete(gptimer)
   // TODO: clean msg queue - if( hid_msg_queue ) purge queue && xQueueDelete()
   vTaskDelete(NULL);
 }
@@ -380,53 +602,53 @@ void USB_SOFT_HOST::TimerResume()
 
 
 
-void Default_USB_PlugCb( uint8_t usbNum )
+void defaultOnPlugCb( uint8_t usb_num )
 {
-  printf("USB#%d: a device was plugged\n", usbNum);
+  printf("USB#%d: a device was plugged\n", usb_num);
 }
 
-void Default_USB_UnplugCb( uint8_t usbNum )
+void defaultOnUnplugCb( uint8_t usb_num )
 {
-  printf("USB#%d: a device was unplugged\n", usbNum);
-}
-
-
-void Default_USB_DetectCB( uint8_t usbNum, usb_dev_descriptor_t * device )
-{
-  printf("New device detected on USB#%d\n", usbNum);
-  printf("desc.bcdUSB             = 0x%04x\n", device->bcdUSB);
-  printf("desc.bDeviceClass       = 0x%02x\n", device->bDeviceClass);
-  printf("desc.bDeviceSubClass    = 0x%02x\n", device->bDeviceSubClass);
-  printf("desc.bDeviceProtocol    = 0x%02x\n", device->bDeviceProtocol);
-  printf("desc.bMaxPacketSize0    = 0x%02x\n", device->bMaxPacketSize0);
-  printf("desc.idVendor           = 0x%04x\n", device->idVendor);
-  printf("desc.idProduct          = 0x%04x\n", device->idProduct);
-  printf("desc.bcdDevice          = 0x%04x\n", device->bcdDevice);
-  printf("desc.iManufacturer      = 0x%02x\n", device->iManufacturer);
-  printf("desc.iSerialNumber      = 0x%02x\n", device->iSerialNumber);
-  printf("desc.bNumConfigurations = 0x%02x\n", device->bNumConfigurations);
+  printf("USB#%d: a device was unplugged\n", usb_num);
 }
 
 
-void Default_USB_DisconnectCB( uint8_t usbNum )
+void defaultOnDetectCB( uint8_t usb_num, usb_dev_descriptor_t * device )
 {
-  printf("USB#%d disconnected\n", usbNum);
+  printf("New device detected on USB#%d\n", usb_num);
+  printf("bcdUSB             = 0x%04x\n", device->bcdUSB);
+  printf("bDeviceClass       = 0x%02x\n", device->bDeviceClass);
+  printf("bDeviceSubClass    = 0x%02x\n", device->bDeviceSubClass);
+  printf("bDeviceProtocol    = 0x%02x\n", device->bDeviceProtocol);
+  printf("bMaxPacketSize0    = 0x%02x\n", device->bMaxPacketSize0);
+  printf("idVendor           = 0x%04x\n", device->idVendor);
+  printf("idProduct          = 0x%04x\n", device->idProduct);
+  printf("bcdDevice          = 0x%04x\n", device->bcdDevice);
+  printf("iManufacturer      = 0x%02x\n", device->iManufacturer);
+  printf("iSerialNumber      = 0x%02x\n", device->iSerialNumber);
+  printf("bNumConfigurations = 0x%02x\n", device->bNumConfigurations);
 }
 
 
-void Default_USB_DataCB(uint8_t ifaceNum, uint8_t byte_depth, uint8_t* data, uint8_t data_len)
+void defaultOnDisconnectCB( uint8_t usb_num )
 {
-  printf("in: ");
-  for( int k = 0; k < data_len; k++ ) {
-    printf("0x%02x ", data[k] );
-  }
-  printf("\n");
+  printf("USB#%d disconnected\n", usb_num);
 }
 
 
-void Default_DataCb(uint8_t usbNum, int ifaceNum, int edpCount, hid_msg_t* hidMsg)
+// void defaultOnDataCB(uint8_t ifaceNum, uint8_t byte_depth, uint8_t* data, uint8_t data_len)
+// {
+//   printf("in: ");
+//   for( int k = 0; k < data_len; k++ ) {
+//     printf("0x%02x ", data[k] );
+//   }
+//   printf("\n");
+// }
+
+
+void defaultOnDataCb(uint8_t usb_num, int ifaceNum, int edp_num, hid_msg_t* hidMsg)
 {
-  printf("Port: %d, iface: %d/%d ", usbNum, ifaceNum, edpCount);
+  printf("Port: %d, iface: %d/%d ", usb_num, ifaceNum, edp_num);
   for( int k = 0; k < hidMsg->len; k++ ) {
     printf("0x%02x ", hidMsg->data[k] );
   }
@@ -434,58 +656,75 @@ void Default_DataCb(uint8_t usbNum, int ifaceNum, int edpCount, hid_msg_t* hidMs
 }
 
 
-void Default_USB_ConfigDescCB( uint8_t ref, int cfgCount, void *cfg, size_t len )
+
+
+void defaultOnConfigDescCB( uint8_t usb_num, int cfg_num, hid_config_descriptor_t *desc_cfg, size_t len )
 {
-  sCfgDesc *lcfg = (sCfgDesc*)cfg;
-  printf("Config Descriptor #%d\n", cfgCount);
-  printf("  cfg.wLength         = 0x%02x\n", lcfg->wLength);
-  printf("  cfg.bNumIntf        = 0x%02x\n", lcfg->bNumIntf);
-  printf("  cfg.bCV             = 0x%02x\n", lcfg->bCV);
-  printf("  cfg.bMaxPower       = %d\n",     lcfg->bMaxPower);
+  printf("  Configuration Descriptor:\n");
+  printf("    bLength             %8d\n",        desc_cfg->bLength );
+  printf("    bDescriptorType     %8d\n",        desc_cfg->bDescriptorType );
+  printf("    wTotalLength          0x%04x\n",   desc_cfg->wTotalLength );
+  printf("    bNumInterfaces      %8d\n",        desc_cfg->bNumInterfaces );
+  printf("    bConfigurationValue %8d\n",        desc_cfg->bConfigurationValue );
+  printf("    iConfiguration      %8d\n",        desc_cfg->iConfiguration );
+  printf("    bmAttributes            0x%02x\n", desc_cfg->bmAttributes );
+
+  // bmAttributes: a device configuration that uses power from the bus and a local source reports a non-zero value
+  // in bMaxPower to indicate the amount of bus power required and sets bit 6.
+  // The actual power source at runtime can be determined using the GetStatus(DEVICE) request. If a device
+  // configuration supports remote wakeup, bit 5 is set to 1.
+  // Configuration characteristics:
+  //     bit 7: Reserved (must be set to one for historical reasons)
+  //     bit 6: Self-powered
+  //     bit 5: Remote Wakeup
+  //     bit 4...0: Reserved (reset to zero)
+  if( desc_cfg->bmAttributes & 0b01000000 ) {
+    printf ("      Self Powered\n");// bit 6: Self-powered
+    printf("    bMaxPower               %dmA\n",   desc_cfg->bMaxPower );
+  }
+
+  if( desc_cfg->bmAttributes & 0b00100000 )
+    printf ("      Remote Wakeup\n");// bit 5: Remote Wakeup
 }
 
 
-void Default_USB_IfaceDescCb(uint8_t ref, int cfgCount, int sIntfCount, void* Intf, size_t len)
+void defaultOnIfaceDescCb(uint8_t usb_num, int cfg_num, int iface_num, hid_iface_descriptor_t* desc_itf, size_t len)
 {
-  sIntfDesc *sIntf = (sIntfDesc*)Intf;
-  printf("    Interface Descriptor #%d\n", sIntfCount);
-  printf("      sIntf.bLength     = 0x%02x\n", sIntf->bLength);
-  printf("      sIntf.bType       = 0x%02x\n", sIntf->bType);
-  printf("      sIntf.iNum        = 0x%02x\n", sIntf->iNum);
-  printf("      sIntf.iAltString  = 0x%02x\n", sIntf->iAltString);
-  printf("      sIntf.bEndPoints  = 0x%02x\n", sIntf->bEndPoints);
-  printf("      sIntf.iClass      = 0x%02x\n", sIntf->iClass);
-  printf("      sIntf.iSub        = 0x%02x\n", sIntf->iSub);
-  printf("      sIntf.iProto      = 0x%02x\n", sIntf->iProto);
-  printf("      sIntf.iIndex      = 0x%02x\n", sIntf->iIndex);
+  printf("    Interface Descriptor #%d:\n", iface_num );
+  printf("      bLength            %8d\n",  desc_itf->bLength );
+  printf("      bDescriptorType    %8d\n",  desc_itf->bDescriptorType );
+  printf("      bInterfaceNumber   %8d\n",  desc_itf->bInterfaceNumber );
+  printf("      bAlternateSetting  %8d\n",  desc_itf->bAlternateSetting );
+  printf("      bNumEndpoints      %8d\n",  desc_itf->bNumEndpoints );
+  printf("      bInterfaceClass    %8d\n",  desc_itf->bInterfaceClass );
+  printf("      bInterfaceSubClass %8d\n",  desc_itf->bInterfaceSubClass  );
+  printf("      bInterfaceProtocol %8d\n",  desc_itf->bInterfaceProtocol );
+  printf("      iInterface         %8d\n",  desc_itf->iInterface );  ///< Index of string descriptor describing this interface
 }
 
 
-void Default_USB_HIDDevDescCb(uint8_t ref, int cfgCount, int sIntfCount, int hidCount, void*vhid, size_t len)
+void defaultOnHIDDevDescCb(uint8_t usb_num, int cfg_num, int iface_num, int hid_num, hid_dev_descriptor_t*desc_hid, size_t len)
 {
-  sHIDDesc *hid = (sHIDDesc*)vhid;
-  printf("      HID Device Descriptor #%d\n", hidCount);
-  printf("        hid.bLength               = 0x%02x\n", hid->bLength               );
-  printf("        hid.bDescriptorType       = 0x%02x\n", hid->bDescriptorType       );
-  printf("        hid.bcdHID                = 0x%02x\n", hid->bcdHID                );
-  printf("        hid.bCountryCode          = 0x%02x\n", hid->bCountryCode          );
-  printf("        hid.bNumDescriptors       = 0x%02x\n", hid->bNumDescriptors       );
-  printf("        hid.bReportDescriptorType = 0x%02x\n", hid->bReportDescriptorType );
-  printf("        hid.wItemLengthL          = 0x%02x\n", hid->wItemLengthL          );
-  printf("        hid.wItemLengthH          = 0x%02x\n", hid->wItemLengthH          );
+  printf("        HID Device Descriptor:\n");
+  printf("          bLength         %2d\n", desc_hid->bLength);         /**< Numeric expression that is the total size of the HID descriptor */
+  printf("          bDescriptorType %2d\n", desc_hid->bDescriptorType); /**< Constant name specifying type of HID descriptor. */
+  printf("          bcdHID         %3d\n",  desc_hid->bcdHID);          /**< Numeric expression identifying the HID Class Specification release */
+  printf("          bCountryCode    %2d\n", desc_hid->bCountryCode);    /**< Numeric expression identifying country code of the localized hardware.  */
+  printf("          bNumDescriptors %2d\n", desc_hid->bNumDescriptors); /**< Numeric expression specifying the number of class descriptors */
+  printf("          bReportType     %2d\n", desc_hid->bReportType);     /**< Type of HID class report. */
+  printf("          wReportLength   %2d\n", desc_hid->wReportLength);   /**< the total size of the Report descriptor. */
 }
 
 
-void Default_USB_EPDescCb(uint8_t ref, int cfgCount, int epdCount, void*vepd, size_t len)
+void defaultOnEPDescCb(uint8_t usb_num, int cfg_num, int intfCount, int epdCount, hid_endpoint_descriptor_t*edp, size_t len)
 {
-  sEPDesc *epd = (sEPDesc*)vepd;
-  printf("      EndPoint Descriptor #%d\n", epdCount);
-  printf("        epd.bLength       = 0x%02x\n", epd->bLength);
-  printf("        epd.bType         = 0x%02x\n", epd->bType);
-  printf("        epd.bEPAdd        = 0x%02x\n", epd->bEPAdd);
-  printf("        epd.bAttr         = 0x%02x\n", epd->bAttr);
-  printf("        epd.wPayLoad      = 0x%02x\n", epd->wPayLoad);
-  printf("        epd.bInterval     = 0x%02x\n", epd->bInterval);
+  printf("      HID Endpoint Descriptor:\n");
+  printf("        bLength         %2d\n",                  edp->bLength);         /**< Numeric expression that is the total size of the HID descriptor */
+  printf("        bDescriptorType %2d\n",                  edp->bDescriptorType); /**< Constant name specifying type of HID descriptor. */
+  printf("        bEndpointAddress 0x%02x\n",              edp->bEndpointAddress );
+  printf("        bmAttributes:    0x%02x\n",              *(uint8_t*)&edp->bmAttributes);
+  printf("        wMaxPacketSize   0x%04x  1x %d bytes\n", edp->wMaxPacketSize, edp->wMaxPacketSize );
+  printf("        bInterval       %8d\n",                  edp->bInterval );
 }
 
 
