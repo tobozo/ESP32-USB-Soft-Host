@@ -12,6 +12,7 @@
   #define DM_P2   5
   #define DP_P3   6
   #define DM_P3   7
+  #define RGB_PIN 38
 #elif defined ARDUINO_LOLIN_D32_PRO
   // [KO] 15/13 : unassigned pins seem unresponsive
   // [OK] 22/23 : pins for MOSI/SCK work just fine
@@ -119,36 +120,214 @@
   // #define DM_P3  32 // NOTE: pin >= 32
 #endif
 
+// used to save calibration value and provide faster boot
+#include <Preferences.h>
+Preferences prefs;
 
-static bool device_detected = false;
+// Optional: load lsusb utils for class/proto/id text labels
+#include <usb.org/lsusb_info.h>
 
-static void onDeviceDetect( uint8_t usbNum, usb_dev_descriptor_t* dev )
+#if defined RGB_PIN
+static void onRBGLedBlink( uint8_t usb_num, int on_off )
 {
-  auto device = (usb_dev_descriptor_t*)dev;
-  printf("**************New device detected on USB#%d\n", usbNum);
-  printf("desc.bcdUSB             = 0x%04x\n", device->bcdUSB);
-  printf("desc.bDeviceClass       = 0x%02x\n", device->bDeviceClass);
-  printf("desc.bDeviceSubClass    = 0x%02x\n", device->bDeviceSubClass);
-  printf("desc.bDeviceProtocol    = 0x%02x\n", device->bDeviceProtocol);
-  printf("desc.bMaxPacketSize0    = 0x%02x\n", device->bMaxPacketSize0);
-  printf("desc.idVendor           = 0x%04x\n", device->idVendor);
-  printf("desc.idProduct          = 0x%04x\n", device->idProduct);
-  printf("desc.bcdDevice          = 0x%04x\n", device->bcdDevice);
-  printf("desc.iManufacturer      = 0x%02x\n", device->iManufacturer);
-  printf("desc.iProduct           = 0x%02x\n", device->iProduct);
-  printf("desc.iSerialNumber      = 0x%02x\n", device->iSerialNumber);
-  printf("desc.bNumConfigurations = 0x%02x\n", device->bNumConfigurations);
-  device_detected = true;
+  static uint8_t r=0,g=0,b=0;
+  switch( usb_num ) {
+    case 1: g = on_off ? 10 : 0; break;
+    case 2: b = on_off ? 10 : 0; break;
+    default:
+    case 3: r = on_off ? 10 : 0; break;
+  }
+  rgbLedWrite(RGB_PIN, r, g, b);    // Off
+}
+#endif
+
+
+
+static void onDeviceDetect( uint8_t usb_num, tusb_desc_device_t* device )
+{
+  if(!device) return;
+  // get some labels
+  auto vid_pid = get_vid_pid( device->idVendor, device->idProduct );
+  auto vendor  = vid_pid.vendor;
+  auto product = vid_pid.product;
+  auto class_sub_proto = get_class_sub_proto(device->bDeviceClass, device->bDeviceSubClass, device->bDeviceProtocol );
+
+  printf("*Device Descriptor on USB port #%d:\n", usb_num);
+  printf("  bLength             %u\n"        , device->bLength);
+  printf("  bDescriptorType     %u\n"        , device->bDescriptorType);
+  printf("  bcdUSB              %04x\n"      , device->bcdUSB);
+  printf("  bDeviceClass        %u %s\n"     , device->bDeviceClass, class_sub_proto.dev_class->name );
+  printf("  bDeviceSubClass     %u %s\n"     , device->bDeviceSubClass, class_sub_proto.dev_subclass->name );
+  printf("  bDeviceProtocol     %u %s\n"     , device->bDeviceProtocol, class_sub_proto.dev_proto->name);
+  printf("  bMaxPacketSize0     %u\n"        , device->bMaxPacketSize0);
+  printf("  idVendor            0x%04x %s\n" , device->idVendor, vendor->name );
+  printf("  idProduct           0x%04x %s\n" , device->idProduct, product->name);
+  printf("  bcdDevice           %04x\n"      , device->bcdDevice);
+  printf("  iManufacturer       %u\n"        , device->iManufacturer);
+  printf("  iProduct            %u\n"        , device->iProduct);
+  printf("  iSerialNumber       %u\n"        , device->iSerialNumber);
+  printf("  bNumConfigurations  %u\n", device->bNumConfigurations);
 }
 
 
-static void onInterfaceData(uint8_t usbNum, int ifaceNum, int edpCount, hid_msg_t* hidMsg)
+static void onConfigDescriptor( uint8_t usb_num, int cfg_num, tusb_desc_configuration_t *desc_cfg, size_t len )
 {
-  printf("Port: %d, iface: %d/%d ", usbNum, ifaceNum, edpCount);
+  if(!desc_cfg) return;
+  printf("  *Configuration Descriptor #%d:\n", cfg_num);
+  printf("    bLength             %8d\n",        desc_cfg->bLength );            // Total size of the device descriptor
+  printf("    bDescriptorType     %8d\n",        desc_cfg->bDescriptorType );    // Dev
+  printf("    wTotalLength          0x%04x\n",   desc_cfg->wTotalLength );
+  printf("    bNumInterfaces      %8d\n",        desc_cfg->bNumInterfaces );
+  printf("    bConfigurationValue %8d\n",        desc_cfg->bConfigurationValue );
+  printf("    iConfiguration      %8d\n",        desc_cfg->iConfiguration );
+  printf("    bmAttributes            0x%02x\n", desc_cfg->bmAttributes );
+  if( desc_cfg->bmAttributes & 0b01000000 ) {
+    printf ("      Self Powered\n");// bit 6: Self-powered
+    printf("    bMaxPower               %dmA\n",   desc_cfg->bMaxPower );
+  }
+  if( desc_cfg->bmAttributes & 0b00100000 )
+    printf ("      Remote Wakeup\n");// bit 5: Remote Wakeup
+}
+
+
+
+tusb_desc_interface_t interface_descriptors[NUM_USB][2];
+
+static void onInterfaceDescritor(uint8_t usb_num, int cfg_num, int iface_num, tusb_desc_interface_t* desc_itf, size_t len)
+{
+  if( !desc_itf ) return;
+  auto class_sub_proto = get_class_sub_proto(desc_itf->bInterfaceClass, desc_itf->bInterfaceSubClass, desc_itf->bInterfaceProtocol );
+  printf("    *Interface Descriptor #%d:\n",   iface_num );
+  printf("      bLength            %8d\n",    desc_itf->bLength );           // Total size of the interface descriptor
+  printf("      bDescriptorType    %8d\n",    desc_itf->bDescriptorType );   // Constant name specifying type of interface descriptor.
+  printf("      bInterfaceNumber   %8d\n",    desc_itf->bInterfaceNumber );  // Interface number (index)
+  printf("      bAlternateSetting  %8d\n",    desc_itf->bAlternateSetting ); // Ignored with this library (would select high speed or fw update)
+  printf("      bNumEndpoints      %8d\n",    desc_itf->bNumEndpoints );     // Amount of endpoints in this interface
+  printf("      bInterfaceClass    %8d %s\n", desc_itf->bInterfaceClass, class_sub_proto.dev_class->name );
+  printf("      bInterfaceSubClass %8d %s\n", desc_itf->bInterfaceSubClass, class_sub_proto.dev_subclass->name  );
+  printf("      bInterfaceProtocol %8d %s\n", desc_itf->bInterfaceProtocol, class_sub_proto.dev_proto->name );
+  printf("      iInterface         %8d\n",    desc_itf->iInterface );  // Index of string descriptor describing this interface
+  if( desc_itf->bInterfaceClass == 0x03 ) { // interface is HID and protocol is keyboard
+    switch( desc_itf->bInterfaceProtocol )
+    {
+      case 0x00: if( desc_itf->bInterfaceSubClass == 0 ) { interface_descriptors[usb_num%NUM_USB][iface_num] = *desc_itf; /* is gamepad */ } ; break;
+      case 0x01: interface_descriptors[usb_num%NUM_USB][iface_num] = *desc_itf; break; // is keyboard
+      case 0x02: interface_descriptors[usb_num%NUM_USB][iface_num] = *desc_itf; break; // is mouse
+    }
+  }
+}
+
+
+static void onHIDDevDescriptor(uint8_t usb_num, int cfg_num, int iface_num, int hid_dev_count, tusb_hid_descriptor_hid_t*desc_hid, size_t len)
+{
+  if( ! desc_hid ) return;
+  printf("        *HID Device Descriptor #%d:\n", hid_dev_count);
+  printf("          bLength         %2d\n", desc_hid->bLength);         // Total size of the HID descriptor
+  printf("          bDescriptorType %2d\n", desc_hid->bDescriptorType); // Constant name specifying type of HID descriptor.
+  printf("          bcdHID         %3d\n",  desc_hid->bcdHID);          // Numeric expression identifying the HID Class Specification release
+  printf("          bCountryCode    %2d\n", desc_hid->bCountryCode);    // Numeric expression identifying country code of the localized hardware.
+  printf("          bNumDescriptors %2d\n", desc_hid->bNumDescriptors); // Numeric expression specifying the number of class descriptors
+  printf("          bReportType     %2d\n", desc_hid->bReportType);     // Type of HID class report.
+  printf("          wReportLength   %2d\n", desc_hid->wReportLength);   // the total size of the Report descriptor.
+
+}
+
+
+static void onEndpointDescriptor(uint8_t usb_num, int cfg_num, int iface_num, int edp_num, tusb_desc_endpoint_t*edp_desc, size_t len)
+{
+  if( ! edp_desc ) return;
+  int XferIdx  = edp_desc->bmAttributes.xfer  < 4 ? edp_desc->bmAttributes.xfer  : 0;
+  int SyncIdx  = edp_desc->bmAttributes.sync  < 4 ? edp_desc->bmAttributes.sync  : 0;
+  int UsageIdx = edp_desc->bmAttributes.usage < 4 ? edp_desc->bmAttributes.usage : 0;
+
+  printf("      *Endpoint Descriptor #%d:\n", edp_num);
+  printf("        bLength         %2d\n",                  edp_desc->bLength);         // Total size of the endpoint descriptor
+  printf("        bDescriptorType %2d\n",                  edp_desc->bDescriptorType); // Constant name specifying type of the endpoint descriptor.
+  printf("        bEndpointAddress 0x%02x %s\n",           edp_desc->bEndpointAddress, bEndpointAddress_to_string(edp_desc->bEndpointAddress) );
+  printf("        bmAttributes:    0x%02x\n",              *(uint8_t*)&edp_desc->bmAttributes );
+  printf("          Transfer Type:   %s\n",                bmAttrXfer[XferIdx]   );
+  printf("          Synch Type:      %s\n",                bmAttrSync[SyncIdx]   );
+  printf("          Usage Type:      %s\n",                bmAttrUsage[UsageIdx] );
+  printf("        wMaxPacketSize   0x%04x  1x %d bytes\n", edp_desc->wMaxPacketSize, edp_desc->wMaxPacketSize );
+  printf("        bInterval       %8d\n",                  edp_desc->bInterval );
+}
+
+
+
+
+static void onHIDReport(uint8_t usb_num, int iface_num, int edp_num, hid_msg_t* hidMsg)
+{
+  if ( ! hidMsg ) return;
+
+  auto iface = &interface_descriptors[usb_num%NUM_USB][iface_num];
+
+  if( iface->bLength )
+  {
+    switch( iface->bInterfaceProtocol )
+    {
+      case 0x0: // gamepad ?
+        if( iface->bInterfaceSubClass != 0 )
+          goto _default;
+        printf("Gamepad report#%d ", usb_num);
+      break;
+      case 0x01: // keyboard
+      {
+        // Keyboard.sendReport( (KeyReport*)hidMsg->data );
+        printf("Keyboard report#%d, ", usb_num);
+
+        static uint8_t led_mask = 0;
+        static uint8_t last_led_mask = 0;
+
+        if (hidMsg->data[2] == 0x39) { // Caps Lock key pressed
+          led_mask ^= 0x02; // Toggle Bit 1 (Caps Lock LED)
+        } else if (hidMsg->data[2] == 0x53) { // Num Lock key pressed
+          led_mask ^= 0x01; // Toggle Bit 0 (Num Lock LED)
+        } else if (hidMsg->data[2] == 0x47) { // Scroll Lock key pressed
+          led_mask ^= 0x04; // Toggle Bit 2 (Scroll Lock LED)
+        } else if( hidMsg->data[2] == 0 && led_mask != last_led_mask ) { // Last key released, whatever it was
+          last_led_mask = led_mask; // new led mask ready to be applied
+          // TODO: get this to actually work
+          //usbSetFlags(usb_num, led_mask);//
+        }
+      }
+      break;
+      case 0x02: // mouse
+        // Mouse.buttons(hidMsg->data[0]);
+        // Mouse.move( static_cast<int8_t>(hidMsg->data[1]), static_cast<int8_t>(hidMsg->data[2]), static_cast<int8_t>(hidMsg->data[3]), 0 );
+        if( hidMsg->data[0] == 0x04 ) // middle click
+        {
+          // Save or reset calibration and restart
+          int16_t calibration_value = USH.getCalibration();
+          if( calibration_value >= 0 ) {
+            prefs.begin("USH", false);
+            int16_t new_calibration_value = prefs.getShort("calibration", -1) != calibration_value ? calibration_value : -1;
+            prefs.putShort("calibration", new_calibration_value );
+            prefs.end();
+            if( new_calibration_value >= 0 )
+              printf("Frozen Calibration value: 0x%02x\n",  calibration_value);
+            else
+              printf("Reset Calibration value\n");
+            ESP.restart();
+          }
+        }
+        printf("Mouse report#%d, ", usb_num);
+      break;
+      _default:
+      default: // Either hybrid HID device or iface assignation error
+        // HID.sendReport( hidMsg->data, hidMsg->len );
+        printf("Unknown report#%d (0x%02x), ", usb_num, iface->bInterfaceProtocol);
+      break;
+    }
+  } else {
+    printf("Generic report#%d, ", usb_num);
+  }
+
+  printf("iface: %d endpoint: %d ", iface_num, edp_num);
   for( int k = 0; k < hidMsg->len; k++ ) {
     printf("0x%02x ", hidMsg->data[k] );
   }
   printf("\n");
+
 }
 
 
@@ -178,26 +357,38 @@ void setup()
   #endif
 
   #if defined DEBUG_ALL
-    while( Serial.available() ) Serial.read(); // clear serial buffer from any garbage
+    while( Serial.available() ) Serial.read(); // clear serial buffer from any residual garbage
     delay(1000);
   #endif
 
-  printf("USB Soft Host Test for %s\n", PROFILE_NAME );
+  printf("USB Soft Host Test for %s (sizeof any_hid_device_t=%d)\n", PROFILE_NAME, sizeof(ush_hid_full_device_t) );
 
   // USH.setBlinkPin( (gpio_num_t) 2 );
-  // USH.setOnConfigDescCb( Default_USB_ConfigDescCB );
-  // USH.setOnIfaceDescCb( Default_USB_IfaceDescCb );
-  // USH.setOnHIDDevDescCb( Default_USB_HIDDevDescCb );
-  // USH.setOnEPDescCb( Default_USB_EPDescCb );
+
+  #if defined RGB_PIN
+    USH.setActivityBlinker( onRBGLedBlink );
+  #endif
+
+  USH.setOnConfigDescCb( onConfigDescriptor );
+  USH.setOnIfaceDescCb( onInterfaceDescritor );
+  USH.setOnHIDDevDescCb( onHIDDevDescriptor );
+  USH.setOnEPDescCb( onEndpointDescriptor );
 
   USH.setOnDisconnectCb( onDisconnectCb );
-  USH.setOnDataCb( onInterfaceData );
+  USH.setOnHIDReport( onHIDReport );
   USH.setOndetectCb( onDeviceDetect );
 
-  // Hardcoded here, but the value could be read from a persistent storage like NVS
-  // Also see USH.getCalibration() block after USH.init()
-  // uint8_t my_saved_calibration_value = 13; // e.g. int16_t maybe_calibration_value = Preferences.getShort("ush.calibration", -1);
-  // USH.setCalibration( my_saved_calibration_value );
+  {
+    // load previously saved calibration value (triggered in this sketch when using mouse middle click)
+    prefs.begin("USH", false);
+    int16_t calibration_value = prefs.getShort("calibration", -1);
+    if( calibration_value >= 0 ) {
+      log_d("Thawed calibration value: %d", calibration_value);
+      // ⚠️ Calibration values may slightly differ after flashing, don't use this while developing your app!
+      USH.setCalibration( calibration_value ); // Once set, USH.init() will skip calibration and start much faster!
+    }
+    prefs.end();
+  }
 
   // USH.setTaskCore( xPortGetCoreID() ); // Default=ARDUINO_RUNNING_CORE, core 1 recommended unless USB-CDC is enabled
   // USH.setTaskPriority( 16 ); // Default=5. Set higher if detection stutters (enumeration storm), or lower if detection lags.
@@ -208,19 +399,39 @@ void setup()
     while(1) vTaskDelay(1);
   }
 
-  // int16_t maybe_calibration_value = USH.getCalibration();
-  // if( maybe_calibration_value >= 0 ) {
-  //   uint8_t calibration_value = maybe_calibration_value & 0xff;
-  //   printf("Calibration value: 0x%02x\n",  calibration_value);
-  //   // Save the value to some persistent storage like NVS, and on next boot the calibration will be skipped.
-  //   // e.g. Preferences.setShort("ush.calibration", calibration_value);
-  // }
+  #if defined DEBUG_ALL
+    // ush_set_capture_port( 1ull << 2 ); // set capture on USB port 2
+    // ush_set_max_cap_count( 256 ); // only capture 256 states
+    // ush_reset_capture(); // start capture
+    // // Test the broken state of numlock/capslock led support :)
+    // usbSetIfaceFlag(2, 0 );
+    // usbSetFlags( 2, 0x07 );
+    // vTaskDelay(1000); // let the capture buffer fill
+    // ush_print_capture();
+  #endif
 
+  // { // Enable this when in production mode
+  //   Collect calibration after init successful
+  //   prefs.begin("USH", false);
+  //   int16_t last_calibration_value = prefs.getShort("calibration", -1);
+  //   int16_t calibration_value = USH.getCalibration();
+  //   if( calibration_value >= 0 && maybe_calibration_value != last_calibration_value) {
+  //     prefs.setShort("calibration", calibration_value); // Save the value, and on next boot the calibration will be skipped.
+  //     printf("Frozen calibration value: 0x%02x\n", (uint8_t)calibration_value);
+  //   }
+  //   prefs.end();
+  // }
 
 }
 
 void loop()
 {
+  // if( Serial.available() ) {
+  //   if( Serial.read() )
+  //     print_debug_states();
+  //   while(Serial.read());
+  //
+  // }
   vTaskDelete(NULL);
 }
 
