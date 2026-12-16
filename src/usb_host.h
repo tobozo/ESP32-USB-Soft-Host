@@ -5,7 +5,11 @@
 #include "esp_idf_version.h"
 
 // Load TinyUSB host and hid headers, especially the tusb_desc_* structs
-#include "tusb.h"
+#if __has_include("tusb.h")
+  #include "tusb.h"
+#else
+  #include "./tusb/tusb_types.h"
+#endif
 
 #if !defined ESP_IDF_VERSION_MAJOR || (defined ESP_IDF_VERSION_MAJOR && (ESP_IDF_VERSION_MAJOR < 5 || (ESP_IDF_VERSION_MAJOR == 5 && ESP_IDF_VERSION_MINOR < 5)))
   #error "ESP32-USB-Soft-Host requires esp-idf 5.5.x or newer"
