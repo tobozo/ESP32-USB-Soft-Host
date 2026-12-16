@@ -71,11 +71,11 @@ As of v0.2.0, only gptimers are used, and the library will error if the esp-idf 
 Use ESP32-UBS-Soft-Host [v0.1.5](https://github.com/tobozo/ESP32-USB-Soft-Host/releases/tag/v0.1.5) if your esp-idf version is < 5.5.
 
 
-Known Bugs(help needed)
-----------
+Troubleshooting
+---------------
 
 - Plug/Unplug event detected, but device detection fails: disable USB-CDC, or pick a different core with `USH.setTaskCore();`, using `USH.setTaskPriority(16);` may also help.
-- ESP32-P4: direct gpio glitches due to bus crossing different clock domains, and dedic_gpio* "fix" is still a tech debt
+- Host init fails: set the Core Debug Level to `debug`, flash again, and look at the verbose output in the serial console to see what went wrong.
 
 
 
