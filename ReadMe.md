@@ -45,7 +45,6 @@ Setters are provided for callbacks (plug/detect/descriptor/report), task core, p
 Roadmap
 -------
 
-- get those damn keyboard leds to work
 - C layer: get closer to TinyUSB architecture
 - cpp layer: get closer to arduino-ESP32's USBHost and USBHostHID* classes
 

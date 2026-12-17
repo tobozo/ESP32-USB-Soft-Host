@@ -276,7 +276,7 @@ typedef struct
 
   uint8_t pending_hid_leds;
   uint8_t active_hid_leds;
-  uint16_t leds_iface_num;
+  int16_t leds_iface_num;
 
   gpio_num_t dp_pin;
   gpio_num_t dm_pin;
@@ -1594,10 +1594,9 @@ bool IRAM_ATTR usb_proto_enum_fsm()
     usb_phy_rx(USB_PID_SETUP, ASSIGNED_USB_ADDRESS, 0b0000, USB_PID_DATA0, 0x21, 0xa, 0x0000, 0x0000, 0x0000, 0x0000);
     active_port->proto_state = USH_PROTO_SET_REPORT;
   } else if( active_port->proto_state == USH_PROTO_SET_REPORT/*99*/ ) {
-    if( active_port->pending_hid_leds != active_port->active_hid_leds ) {
+    if( active_port->leds_iface_num >= 0 && active_port->pending_hid_leds != active_port->active_hid_leds ) {
       active_port->active_hid_leds = active_port->pending_hid_leds;
-      // TODO: fix this, iface_id is hardcoded to 0 and 0x2000 could be 0x2001
-      usb_phy_tx(USB_PID_SETUP, ASSIGNED_USB_ADDRESS, 0b0000, USB_PID_DATA0, 0x21, 0x9, 0x0200, 0x0000, 0x0001, 0x0001, &active_port->active_hid_leds);
+      usb_phy_tx(USB_PID_SETUP, ASSIGNED_USB_ADDRESS, 0b0000, USB_PID_DATA0, 0x21, 0x09, 0x0200, active_port->leds_iface_num, 0x0001, 0x0001, &active_port->active_hid_leds);
     }
     active_port->proto_state = USH_PROTO_POLL_EP1;
   } else if( active_port->proto_state == USH_PROTO_POLL_EP1/*100*/ ) {
@@ -1884,7 +1883,7 @@ int usb_host_init()
       active_port->was_connected    = false;
       active_port->pending_hid_leds = 0x0;
       active_port->active_hid_leds  = 0x0;
-      active_port->leds_iface_num   = 0;
+      active_port->leds_iface_num   = -1;
       active_port->data_pid_toggle  = 0;
       active_port->phy_step_done    = 1;
       active_port->wait_ticks       = 0;
@@ -2270,10 +2269,12 @@ void IRAM_ATTR ush_get_descriptors( uint8_t portNum, tusb_desc_device_t** dev, u
           cfg_num++;
         } else if( type == 0x4 ) { // Interface Descriptor
           iface_num++;
-          // TODO: pick the keyboard interface number for led toggle
-          // if( intf_desc->bInterfaceClass == 0x03 && intf_desc->bInterfaceProtocol == 0x01 ) { // interface is HID and protocol is keyboard
-          //   usbSetIfaceFlag(ref, intf_desc->bInterfaceNumber );
-          // }
+          tusb_desc_interface_t* intf_desc = (tusb_desc_interface_t*)&port->raw_desc_buf[pos];
+          // store the keyboard interface number for numlock/capslock/etc led toggle
+          if( intf_desc->bInterfaceClass == 0x03 && intf_desc->bInterfaceProtocol == 0x01 ) { // interface is HID and protocol is keyboard
+            port->leds_iface_num = intf_desc->bInterfaceNumber;
+            // TODO: setup user prefs (e.g. set numlock on or restore known state automatically)
+          }
         } else if( type == 0x21 ) { // iInterface (HID Device Descriptor)
           hid_num++;
         } else if(type == 0x5) { // EndPoint Descriptor

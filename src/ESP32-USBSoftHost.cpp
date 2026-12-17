@@ -20,19 +20,17 @@ static xQueueHandle ush_msg_queue = NULL;
 //void (*USB_SOFT_HOST::onTaskTick)() = nullptr;
 
 // Calibrating the port is only necessary once per device.
-// While ESP32-USB-Soft-Host doesn't provide persistence,
-//
 // Port calibration value is stored in RTC mem.
-RTC_DATA_ATTR int16_t calibration_delay = -1;
+RTC_DATA_ATTR int16_t ush_rtc_cal_delay = -1;
 
 void USB_SOFT_HOST::setCalibration(uint8_t cycles)
 {
-  calibration_delay = cycles;
+  ush_rtc_cal_delay = cycles;
 }
 
 int16_t USB_SOFT_HOST::getCalibration()
 {
-  return calibration_delay;
+  return ush_rtc_cal_delay;
 }
 
 
@@ -96,7 +94,14 @@ void USB_SOFT_HOST::onUnplug( uint8_t usb_num )
 }
 
 
-bool USB_SOFT_HOST::_ignore_duplicates[4] = {true, true, true, true};
+bool USB_SOFT_HOST::_ignore_duplicates[4] = {false, false, false, false};
+
+void USB_SOFT_HOST::setNotifyOnChangeOnly( uint8_t usb_num, bool ignore_duplicates )
+{
+  usb_num = usb_num%NUM_USB;
+  _ignore_duplicates[usb_num] = ignore_duplicates;
+}
+
 
 void USB_SOFT_HOST::onHIDReport( uint8_t usb_num, int iface_num, int edp_num, hid_msg_t* hid_report)
 {
@@ -297,12 +302,7 @@ bool USB_SOFT_HOST::init( usb_pins_config_t pconf )
     xTaskCreatePinnedToCore(USB_SOFT_HOST::HIDTask, "USB Soft Host Timer Task", 8192, this, task_priority, NULL, core);
 
     while(!timer_init_done)
-      vTaskDelay(10);
-
-    if( calibration_delay < 0 ) { // first calibration
-      calibration_delay = usb_get_calibration_delay();
-      log_d("Stored new cpuDelay calibration value '%d' in RTC memory\n", calibration_delay);
-    }
+      vTaskDelay(1);
 
     return inited;
   }
@@ -405,9 +405,9 @@ bool USB_SOFT_HOST::preInit()
 {
   if( inited ) return false;
 
-  if( calibration_delay > -1 ) { // last calibration delay found
+  if( ush_rtc_cal_delay > -1 ) { // last calibration delay found
     // use last known good cpuDelay value, skip calibration
-    usb_set_calibration_delay(calibration_delay);
+    usb_set_calibration_delay(ush_rtc_cal_delay);
   }
   #if defined DEBUG_ALL
   else {
@@ -503,6 +503,11 @@ void USB_SOFT_HOST::HIDTask(void *arg)
   if( ! u->inited ) { // abandon ship if timer init failed
     log_e("Timer init failed, leaving task");
     goto _exit_task;
+  }
+
+  if( ush_rtc_cal_delay < 0 ) { // was first calibration
+    ush_rtc_cal_delay = usb_get_calibration_delay();
+    log_d("Stored new cpuDelay calibration value '%d' in RTC memory\n", ush_rtc_cal_delay);
   }
 
   log_d("USB Soft Host is now running on core #%d with timer/task priorities %d/%d\n", u->core, u->timer_int_priority, u->task_priority);

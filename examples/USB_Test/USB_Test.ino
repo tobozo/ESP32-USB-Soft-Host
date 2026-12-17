@@ -210,7 +210,12 @@ static void onInterfaceDescritor(uint8_t usb_num, int cfg_num, int iface_num, tu
   if( desc_itf->bInterfaceClass == 0x03 ) { // interface is HID and protocol is keyboard
     switch( desc_itf->bInterfaceProtocol )
     {
-      case 0x00: if( desc_itf->bInterfaceSubClass == 0 ) { interface_descriptors[usb_num%NUM_USB][iface_num] = *desc_itf; /* is gamepad */ } ; break;
+      case 0x00:
+        if( desc_itf->bInterfaceSubClass == 0 ) { // is gamepad
+          interface_descriptors[usb_num%NUM_USB][iface_num] = *desc_itf;
+          USH.setNotifyOnChangeOnly( usb_num, true ); // some gamepads send continuous reports every 10ms
+        }
+      break;
       case 0x01: interface_descriptors[usb_num%NUM_USB][iface_num] = *desc_itf; break; // is keyboard
       case 0x02: interface_descriptors[usb_num%NUM_USB][iface_num] = *desc_itf; break; // is mouse
     }
@@ -286,8 +291,7 @@ static void onHIDReport(uint8_t usb_num, int iface_num, int edp_num, hid_msg_t* 
           led_mask ^= 0x04; // Toggle Bit 2 (Scroll Lock LED)
         } else if( hidMsg->data[2] == 0 && led_mask != last_led_mask ) { // Last key released, whatever it was
           last_led_mask = led_mask; // new led mask ready to be applied
-          // TODO: get this to actually work
-          //usbSetFlags(usb_num, led_mask);//
+          usbSetFlags(usb_num, led_mask);//
         }
       }
       break;
@@ -378,21 +382,22 @@ void setup()
   USH.setOnHIDReport( onHIDReport );
   USH.setOndetectCb( onDeviceDetect );
 
+
+  #if !defined DEBUG_ALL // ⚠️ Calibration values may slightly differ after flashing, so this is disabled when debug is on
   {
     // load previously saved calibration value (triggered in this sketch when using mouse middle click)
     prefs.begin("USH", false);
     int16_t calibration_value = prefs.getShort("calibration", -1);
     if( calibration_value >= 0 ) {
       log_d("Thawed calibration value: %d", calibration_value);
-      // ⚠️ Calibration values may slightly differ after flashing, don't use this while developing your app!
       USH.setCalibration( calibration_value ); // Once set, USH.init() will skip calibration and start much faster!
     }
     prefs.end();
   }
+  #endif
 
-  // USH.setTaskCore( xPortGetCoreID() ); // Default=ARDUINO_RUNNING_CORE, core 1 recommended unless USB-CDC is enabled
+  // USH.setTaskCore( xPortGetCoreID() ); // Default=ARDUINO_RUNNING_CORE, core 1 recommended on models with builtin USB unless USB-CDC is enabled
   // USH.setTaskPriority( 16 ); // Default=5. Set higher if detection stutters (enumeration storm), or lower if detection lags.
-  // USH.setTimerPriority( 3 ); // Default=3. Lower = less precision. Don't go higher or it gets crashy.
 
   if( ! USH.init( USH_Pins_Config ) ) {
     printf("USB Soft Host init Failed :(\n");
