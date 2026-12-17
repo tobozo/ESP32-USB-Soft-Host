@@ -94,7 +94,7 @@ class USB_SOFT_HOST
     // kept for debug
     void setOnDataCb( ush_print onDataCB );
 
-    static void setNotifyOnChangeOnly( uint8_t usb_num, bool notify );
+    static void setNotifyOnChangeOnly( uint8_t usb_num, bool ignore_duplicates );
 
     static ush_hid_full_device_t hid_devices[4]; // ~512 bytes
 
