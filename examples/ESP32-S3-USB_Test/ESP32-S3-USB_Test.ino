@@ -6,90 +6,142 @@
   #error "This sketch should be used when USB is in OTG mode"
 #endif
 
-// USB Host Part (handles detection and input from the physical keyboard)
-#define DP_P0  15  // USB Host Data+ Pin (must be an analog pin)
-#define DM_P0  16  // USB Host Data- Pin (must be an analog pin)
+#if defined ARDUINO_LOLIN_S3 || defined ARDUINO_LOLIN_S3_PRO
+  // NOTE: if USB-CDC is enabled (runs on core 1) pin USB-Soft-Host to core 0
+  #define PROFILE_NAME "LOLIN S3 Pro"
+  #define DP_P0  15
+  #define DM_P0  16
+  #define DP_P1  17
+  #define DM_P1  18
+  #define DP_P2   4
+  #define DM_P2   5
+  #define DP_P3   6
+  #define DM_P3   7
+#else
+  // // USB Host Part (handles detection and input from the physical keyboard)
+  #define DP_P0  15  // USB Host Data+ Pin (must be an analog pin)
+  #define DM_P0  16  // USB Host Data- Pin (must be an analog pin)
+  #define DP_P1  -1
+  #define DM_P1  -1
+  #define DP_P2  -1
+  #define DM_P2  -1
+  #define DP_P3  -1
+  #define DM_P3  -1
+#endif
+
+
 
 #include <ESP32-USB-Soft-Host.h>
 
 // Device Part (handles HID device emulation)
 #include "USB.h"
-#include "USBHIDKeyboard.h" // Keybo
+#include "USBHIDKeyboard.h"
+#include "USBHIDMouse.h"
+//#include "USBHIDGamepad.h"
+
 USBHIDKeyboard Keyboard;
+USBHIDMouse Mouse;
+//USBHIDGamepad Gamepad;
 
-static void onKeyboardDetect( uint8_t usbNum, void * dev )
+#if !ARDUINO_USB_CDC_ON_BOOT
+USBCDC USBSerial;
+#endif
+
+tusb_desc_interface_t interface_descriptors[NUM_USB][2]; // increase this if one of the devices has more than 2 interfaces
+
+static void onInterfaceDescritor(uint8_t usb_num, int cfg_num, int iface_num, tusb_desc_interface_t* desc_itf, size_t len)
 {
-  sDevDesc *device = (sDevDesc*)dev;
-  printf("New device detected on USB#%d\n", usbNum);
-  printf("desc.bcdUSB             = 0x%04x\n", device->bcdUSB);
-  printf("desc.bDeviceClass       = 0x%02x\n", device->bDeviceClass);
-  printf("desc.bDeviceSubClass    = 0x%02x\n", device->bDeviceSubClass);
-  printf("desc.bDeviceProtocol    = 0x%02x\n", device->bDeviceProtocol);
-  printf("desc.bMaxPacketSize0    = 0x%02x\n", device->bMaxPacketSize0);
-  printf("desc.idVendor           = 0x%04x\n", device->idVendor);
-  printf("desc.idProduct          = 0x%04x\n", device->idProduct);
-  printf("desc.bcdDevice          = 0x%04x\n", device->bcdDevice);
-  printf("desc.iManufacturer      = 0x%02x\n", device->iManufacturer);
-  printf("desc.iProduct           = 0x%02x\n", device->iProduct);
-  printf("desc.iSerialNumber      = 0x%02x\n", device->iSerialNumber);
-  printf("desc.bNumConfigurations = 0x%02x\n", device->bNumConfigurations);
-  // if( device->iProduct == mySupportedIdProduct && device->iManufacturer == mySupportedManufacturer ) {
-  //   myListenUSBPort = usbNum;
-  // }
-
-  static bool usb_dev_begun = false;
-
-  if( !usb_dev_begun ) {
-    printf("Starting USB");
-    Keyboard.begin();
-    USB.begin();
+  if( !desc_itf ) return;
+  if( desc_itf->bInterfaceClass == 0x03 ) { // interface is HID
+    switch( desc_itf->bInterfaceProtocol )
+    {
+      case 0x00:
+        if( desc_itf->bInterfaceSubClass == 0 ) { // is gamepad
+          interface_descriptors[usb_num%NUM_USB][iface_num] = *desc_itf;
+          // Some gamepads send continuous reports every 10ms, it can't be turned off but duplicate reports can be ignored.
+          USH.setNotifyOnChangeOnly( usb_num, true );
+        }
+      break;
+      case 0x01: interface_descriptors[usb_num%NUM_USB][iface_num] = *desc_itf; break; // is keyboard
+      case 0x02: interface_descriptors[usb_num%NUM_USB][iface_num] = *desc_itf; break; // is mouse
+    }
   }
 }
 
-
-static void onKeyboardData(uint8_t usbNum, uint8_t byte_depth, uint8_t* data, uint8_t data_len)
+static void onHIDReport(uint8_t usb_num, int iface_num, int edp_num, hid_msg_t* hidMsg)
 {
-  // if( myListenUSBPort != usbNum ) return;
-  printf("in: ");
-  for(int k=0;k<data_len;k++) {
-    printf("0x%02x ", data[k] );
+  if ( ! hidMsg ) return;
+  auto iface = &interface_descriptors[usb_num%NUM_USB][iface_num];
+
+  if( iface )
+  {
+    switch( iface->bInterfaceProtocol )
+    {
+      // case 0x0:
+      //   if( iface->bInterfaceSubClass == 0 )
+      //   {
+      //     // implement gamepad logic here
+      //   }
+      // break;
+      case 0x01: // forward keyboard
+        // implement keylogger here, before forwarding
+        // USBSerial.printf("Keyboard data - ");
+        // for( int k = 0; k < hidMsg->len; k++ ) {
+        //   USBSerial.printf("0x%02x ", hidMsg->data[k] );
+        // }
+        // USBSerial.printf("\n");
+        Keyboard.sendReport( (KeyReport*)hidMsg->data );
+      break;
+      case 0x02: // forward mouse
+        Mouse.buttons(hidMsg->data[0]);
+        Mouse.move( static_cast<int8_t>(hidMsg->data[1]), static_cast<int8_t>(hidMsg->data[2]), static_cast<int8_t>(hidMsg->data[3]), 0 );
+      break;
+      default: //
+        // HID.sendReport( (KeyReport*)hidMsg->data );
+        USBSerial.printf("Ignored HID report on port #%d (bInterfaceProtocol=0x%02x, bInterfaceSubClass=0x%02x, report length=%d)\n",
+               usb_num, iface->bInterfaceProtocol, iface->bInterfaceSubClass, hidMsg->len);
+      break;
+    }
   }
-  printf("\n");
-
-  // implement keylogger here, before forwarding
-
-  Keyboard.sendReport( (KeyReport*)data );
 }
+
 
 usb_pins_config_t USB_Pins_Config =
 {
   DP_P0, DM_P0,
-  -1, -1,
-  -1, -1,
-  -1, -1
+  DP_P1, DM_P1,
+  DP_P2, DM_P2,
+  DP_P3, DM_P3,
 };
 
 
 void setup()
 {
-  Serial.begin(115200);
-  delay(5000);
+  USBSerial.begin();
+
+  #if defined DEBUG_ALL
+    delay(5000);
+  #endif
+
   printf("ESP32-S3 Keylogger\n" );
 
-  // USH.setTaskCore( 0 );
   // USH.setBlinkPin( (gpio_num_t) 2 );
+  // USH.setTaskCore( 0 );
   // USH.setTaskPriority( 16 );
-  USH.setOnConfigDescCB( Default_USB_ConfigDescCB );
-  USH.setOnIfaceDescCb( Default_USB_IfaceDescCb );
-  USH.setOnHIDDevDescCb( Default_USB_HIDDevDescCb );
-  USH.setOnEPDescCb( Default_USB_EPDescCb );
+  // USH.setCalibration( 94 );
 
-  USH.init( USB_Pins_Config, onKeyboardDetect, onKeyboardData );
+  USH.setOnIfaceDescCb( onInterfaceDescritor );
+  USH.setOnHIDReport( onHIDReport );
+
+  USH.init( USB_Pins_Config );
+
+  Keyboard.begin();
+  Mouse.begin();
+  //Gamepad.begin();
+  USB.begin();
 }
 
 void loop()
 {
   vTaskDelete(NULL);
 }
-
-
