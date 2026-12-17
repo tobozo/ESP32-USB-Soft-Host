@@ -1,6 +1,6 @@
 # ESP32-USB-Soft-Host (`USH`) API Reference
 
-The `USH` global object from `ESP32-USB-Soft-Host.h` provides a software-based USB host interface for ESP32 microcontrollers, supporting up to four simultaneous USB ports via GPIO bit-banging.
+The `USH` global object from `ESP32-USB-Soft-Host` provides a software-based USB host interface for ESP32 microcontrollers, supporting up to four simultaneous USB ports via GPIO bit-banging.
 
 ---
 

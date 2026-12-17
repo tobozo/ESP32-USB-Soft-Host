@@ -408,9 +408,6 @@ void setup()
     // ush_set_capture_port( 1ull << 2 ); // set capture on USB port 2
     // ush_set_max_cap_count( 256 ); // only capture 256 states
     // ush_reset_capture(); // start capture
-    // // Test the broken state of numlock/capslock led support :)
-    // usbSetIfaceFlag(2, 0 );
-    // usbSetFlags( 2, 0x07 );
     // vTaskDelay(1000); // let the capture buffer fill
     // ush_print_capture();
   #endif
@@ -431,12 +428,6 @@ void setup()
 
 void loop()
 {
-  // if( Serial.available() ) {
-  //   if( Serial.read() )
-  //     print_debug_states();
-  //   while(Serial.read());
-  //
-  // }
   vTaskDelete(NULL);
 }
 
