@@ -298,6 +298,7 @@ static void onHIDReport(uint8_t usb_num, int iface_num, int edp_num, hid_msg_t* 
       case 0x02: // mouse
         // Mouse.buttons(hidMsg->data[0]);
         // Mouse.move( static_cast<int8_t>(hidMsg->data[1]), static_cast<int8_t>(hidMsg->data[2]), static_cast<int8_t>(hidMsg->data[3]), 0 );
+        #if !defined DEBUG_ALL // Test Calibration values persistence by using the mouse button. NOTE: persistence is disabled when debug is on
         if( hidMsg->data[0] == 0x04 ) // middle click
         {
           // Save or reset calibration and restart
@@ -314,6 +315,7 @@ static void onHIDReport(uint8_t usb_num, int iface_num, int edp_num, hid_msg_t* 
             ESP.restart();
           }
         }
+        #endif
         printf("Mouse report#%d, ", usb_num);
       break;
       _default:
@@ -397,7 +399,7 @@ void setup()
   #endif
 
   // USH.setTaskCore( xPortGetCoreID() ); // Default=ARDUINO_RUNNING_CORE, core 1 recommended on models with builtin USB unless USB-CDC is enabled
-  // USH.setTaskPriority( 16 ); // Default=5. Set higher if detection stutters (enumeration storm), or lower if detection lags.
+  USH.setTaskPriority( 4 ); // Default=5. Set higher if detection stutters (enumeration storm), or lower if detection lags.
 
   if( ! USH.init( USH_Pins_Config ) ) {
     printf("USB Soft Host init Failed :(\n");

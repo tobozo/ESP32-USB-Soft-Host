@@ -1,7 +1,7 @@
 
 #include "./ESP32-USBSoftHost.hpp"
 
-#if defined USH_USE_NOP_PAD // (!defined CONFIG_IDF_TARGET_ESP32 && !defined CONFIG_IDF_TARGET_ESP32C3 && !defined CONFIG_IDF_TARGET_ESP32P4) || defined CONFIG_ESP_SYSTEM_MEMPROT_FEATURE
+#if defined USH_USE_NOP_PAD
   // this uses a lot of IRAM
   #include "nops.hpp"
 #endif
@@ -16,8 +16,6 @@
 
 
 static xQueueHandle ush_msg_queue = NULL;
-
-//void (*USB_SOFT_HOST::onTaskTick)() = nullptr;
 
 // Calibrating the port is only necessary once per device.
 // Port calibration value is stored in RTC mem.
@@ -34,7 +32,7 @@ int16_t USB_SOFT_HOST::getCalibration()
 }
 
 
-volatile uint32_t isr_ticks = 0; // alarm debug: this should be updated a ~1KHz = +1000 every second
+volatile uint32_t isr_ticks = 0; // alarm debug: this should be updated at ~1KHz = +1000 every second
 
 static bool IRAM_ATTR ush_timer_on_alarm_cb(gptimer_handle_t timer, const gptimer_alarm_event_data_t *edata, void*)
 {
@@ -94,28 +92,16 @@ void USB_SOFT_HOST::onUnplug( uint8_t usb_num )
 }
 
 
-bool USB_SOFT_HOST::_ignore_duplicates[4] = {false, false, false, false};
+//bool USB_SOFT_HOST::_ignore_duplicates[4] = {false, false, false, false};
 
 void USB_SOFT_HOST::setNotifyOnChangeOnly( uint8_t usb_num, bool ignore_duplicates )
 {
-  usb_num = usb_num%NUM_USB;
-  _ignore_duplicates[usb_num] = ignore_duplicates;
+  usbNotifyOnChangeOnly( usb_num, ignore_duplicates );
 }
 
 
 void USB_SOFT_HOST::onHIDReport( uint8_t usb_num, int iface_num, int edp_num, hid_msg_t* hid_report)
 {
-  usb_num = usb_num%NUM_USB;
-  static hid_msg_t last_report[4] = {0,0,0,0};
-
-  if(_ignore_duplicates[usb_num] && last_report[usb_num].len == hid_report->len && hid_report->len > 0 && memcmp(last_report[usb_num].data, hid_report->data, hid_report->len) == 0) {
-    return;
-  }
-
-  if(_ignore_duplicates[usb_num] && hid_report->len > 0) {
-    memcpy(last_report[usb_num].data, hid_report->data, hid_report->len);
-  }
-
   if( callbacks.onHIDReport )
     callbacks.onHIDReport( usb_num, iface_num, edp_num, hid_report );
 }
@@ -487,7 +473,7 @@ void USB_SOFT_HOST::HIDTask(void *arg)
 
   log_d("Creating message queue (10x %d bytes)", sizeof(ush_q_msg_t));
   ush_set_queue_sender( u->xQueueSender ); // Attach our cpp xQueueSender to the C layer
-  ush_msg_queue = xQueueCreate( 100, sizeof(ush_q_msg_t) ); // Create queue
+  ush_msg_queue = xQueueCreate( 32, sizeof(ush_q_msg_t) ); // Create queue
 
   log_d("Setting up pins and calibration");
   usb_host_set_pins( u->usb_pins_config );
@@ -519,13 +505,12 @@ void USB_SOFT_HOST::HIDTask(void *arg)
     if( xQueueReceive(ush_msg_queue, &msg, pdMS_TO_TICKS(10)) == pdTRUE ) {
 
       switch( msg.type ) {
-
-        case USH_PLUG_UNPLUG:
-          if( msg.port_enabled == false ) { // unplug event
-            u->onDisconnect( msg.usb_num );
-            u->onUnplug( msg.usb_num );
-          } else // plug event
-            u->onPlug( msg.usb_num );
+        case USH_PLUG:
+          u->onPlug( msg.usb_num );
+        break;
+        case USH_UNPLUG:
+          u->onDisconnect( msg.usb_num );
+          u->onUnplug( msg.usb_num );
         break;
         case USH_DISCOVER: // device detected
           ush_get_descriptors( msg.usb_num, &dev_desc, &desc_buf, &desc_len );

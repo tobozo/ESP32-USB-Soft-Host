@@ -66,9 +66,11 @@ extern void (*cpuDelay)();
 // TODO: suspend/resume
 
 // hid keyboard led controls
-uint8_t usbGetFlags(uint8_t usbNum);
-void usbSetFlags(uint8_t usbNum, uint8_t flags );
-void usbSetIfaceFlag( uint8_t usbNum, uint8_t ifaceNum );
+uint8_t usbGetFlags(uint8_t usb_num);
+void usbSetFlags(uint8_t usb_num, uint8_t flags );
+void usbSetIfaceFlag( uint8_t usb_num, uint8_t ifaceNum );
+
+void usbNotifyOnChangeOnly( uint8_t usb_num, bool ignore_duplicates );
 
 // experimental for fast boot: bypass calibration by injecting cpudelay known good value
 void usb_set_calibration_delay(uint8_t nops_idx);
@@ -110,7 +112,7 @@ void usb_host_set_pins(usb_pins_config_t pins_config);
 typedef struct
 {
   uint8_t len;
-  uint8_t data[64];
+  uint8_t data[8];
 } sHIDMsg;
 
 
@@ -131,41 +133,38 @@ typedef sEPDesc   hid_endpoint_descriptor_t; // A.K.A. tusb_desc_endpoint_t
 typedef sHIDMsg   hid_msg_t;
 
 // queue message types between usb_host and cpp app layer
-typedef enum {
-  USH_PLUG_UNPLUG, // plug event
+typedef enum : uint8_t {
+  USH_PLUG,
+  USH_UNPLUG,
   USH_DISCOVER,    // descriptors
   USH_HID_MSG,     // HID message
 } ush_msg_type_t;
 
 
+
 // queue message
 typedef struct {
-  uint8_t usb_num;
-  ush_msg_type_t type;
-  union {
-    bool port_enabled; // type=USH_PLUG_UNPLUG
-    struct {
-      uint8_t iface_num; // type=USH_HID_MSG
-      uint8_t edp_num;   // type=USH_HID_MSG
-      hid_msg_t *hidMsg; // type=USH_HID_MSG
-    };
-  };
+  hid_msg_t *hidMsg;   // 4 bytes (aligned at offset 0)
+  uint8_t usb_num;     // 1 byte
+  uint8_t type;        // 1 byte (if using uint8_t enum)
+  uint8_t iface_num;   // 1 byte
+  uint8_t edp_num;     // 1 byte
 } ush_q_msg_t;
 
 typedef bool (*ush_xqueue_sender_t)(const ush_q_msg_t *msg); // queue sender callback
 void ush_set_queue_sender( ush_xqueue_sender_t xQueueSender ); // queue sender callback setter
 
 // user callback signatures shared with upper layer
-typedef void(*ush_onplug)( uint8_t usbNum );
-typedef void(*ush_onunplug)( uint8_t usbNum );
-typedef void(*ush_ondetect)( uint8_t usbNum, sDevDesc* device );
-typedef void(*ush_onhidreport)(uint8_t usbNum, int ifaceCount, int edp_num, hid_msg_t* hidMsg);
-typedef void(*ush_ondisconnect)( uint8_t usbNum );
+typedef void(*ush_onplug)( uint8_t usb_num );
+typedef void(*ush_onunplug)( uint8_t usb_num );
+typedef void(*ush_ondetect)( uint8_t usb_num, sDevDesc* device );
+typedef void(*ush_onhidreport)(uint8_t usb_num, int ifaceCount, int edp_num, hid_msg_t* hidMsg);
+typedef void(*ush_ondisconnect)( uint8_t usb_num );
 typedef void(*ush_onconfigdesc)( uint8_t ref, int cfg_num, sCfgDesc *lcfg, size_t len );
 typedef void(*ush_onifacedesc)( uint8_t ref, int cfg_num, int iface_num, sIntfDesc* sIntf, size_t len);
 typedef void(*ush_onhiddevdesc)( uint8_t ref, int cfg_num, int iface_num, int hid_dev_num, sHIDDesc*hid, size_t len);
 typedef void(*ush_onepdesc)( uint8_t ref, int cfg_num, int iface_num, int edp_num, sEPDesc*epd, size_t len);
-typedef void(*ush_print)( uint8_t usbNum, uint8_t byte_depth, const uint8_t* data, uint8_t data_len ); // kept for debug
+typedef void(*ush_print)( uint8_t usb_num, uint8_t byte_depth, const uint8_t* data, uint8_t data_len ); // kept for debug
 typedef void(*ush_onblinkcb)( uint8_t usb_num, int on_off );
 typedef void(*ush_ontick)();
 

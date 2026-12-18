@@ -112,8 +112,8 @@ class USB_SOFT_HOST
 
     int intr_alloc_flags = ESP_INTR_FLAG_IRAM;
 
-    int timerInit();
     bool preInit();
+    int timerInit();
 
     static gpio_num_t blink_gpio;
     static void onLedBlinkDefault(uint8_t usb_num, int on_off);
@@ -138,12 +138,8 @@ class USB_SOFT_HOST
     static volatile int ush_led_update_count[NUM_USB];
     static volatile int ush_led_value[NUM_USB];
 
-    static bool _ignore_duplicates[4];
-
-
     static bool xQueueSender(const ush_q_msg_t *msg); // usb_host message xQueue sender
     static ush_callbacks_t callbacks; // user callbacks triggered by xQueue receiver
-    //static _ush_callbacks_t _callbacks; // class callbacks wrapping user callbacks
     static void HIDTask(void *arg); // hid task loop to receive queued messages
 };
 

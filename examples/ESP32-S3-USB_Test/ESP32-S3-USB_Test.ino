@@ -59,7 +59,7 @@ static void onInterfaceDescritor(uint8_t usb_num, int cfg_num, int iface_num, tu
         if( desc_itf->bInterfaceSubClass == 0 ) { // is gamepad
           interface_descriptors[usb_num%NUM_USB][iface_num] = *desc_itf;
           // Some gamepads send continuous reports every 10ms, it can't be turned off but duplicate reports can be ignored.
-          USH.setNotifyOnChangeOnly( usb_num, true );
+          //USH.setNotifyOnChangeOnly( usb_num, true );
         }
       break;
       case 0x01: interface_descriptors[usb_num%NUM_USB][iface_num] = *desc_itf; break; // is keyboard
@@ -84,6 +84,21 @@ static void onHIDReport(uint8_t usb_num, int iface_num, int edp_num, hid_msg_t* 
       //   }
       // break;
       case 0x01: // forward keyboard
+
+        static uint8_t led_mask = 0;
+        static uint8_t last_led_mask = 0;
+
+        if (hidMsg->data[2] == 0x39) { // Caps Lock key pressed
+          led_mask ^= 0x02; // Toggle Bit 1 (Caps Lock LED)
+        } else if (hidMsg->data[2] == 0x53) { // Num Lock key pressed
+          led_mask ^= 0x01; // Toggle Bit 0 (Num Lock LED)
+        } else if (hidMsg->data[2] == 0x47) { // Scroll Lock key pressed
+          led_mask ^= 0x04; // Toggle Bit 2 (Scroll Lock LED)
+        } else if( hidMsg->data[2] == 0 && led_mask != last_led_mask ) { // Last key released, whatever it was
+          last_led_mask = led_mask; // new led mask ready to be applied
+          usbSetFlags(usb_num, led_mask);
+        }
+
         // implement keylogger here, before forwarding
         // USBSerial.printf("Keyboard data - ");
         // for( int k = 0; k < hidMsg->len; k++ ) {
