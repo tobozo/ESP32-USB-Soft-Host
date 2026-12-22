@@ -1,62 +1,99 @@
-#if !defined ARDUINO_M5Stack_Core_ESP32
-#warning "This sketch only works with M5Stack Core classic!"
-#endif
 
-//#include <ESP32-Chimera-Core.h> // http://librarymanager#esp32-chimera-core + http://librarymanager#lovyangfx
 #include <M5Unified.h> // http://librarymanager#M5Unified
 #include <ESP32-USBSoftHost.hpp> // https://github.com/tobozo/ESP32-USB-Soft-Host
-#include "usbkbd.h" // KeyboardReportParser
+#include "usbkbd.h" // KeyboardReportParser factory class from USB_Host_Shield_2.0
 #include "C64_UI.h" // fancy keyboard demo
-#include "kbdparser.h"
+#include "kbdparser.h" // ESP32-USB-Soft-Host implementation of KeyboardReportParser factory
 
-// Only one USB port is open in this demo!
-// Pins configuration for this USB Soft Host:
-// [OK] 16/17 : M5Bottom pins for RX2/TX2 on M5Stack Grey
-// [OK] 9/8 : PORT-C pins on M5CoreS3
+// Tested Pins configuration for this example:
+//   [OK] 16/17 : M5Bottom pins for RX2/TX2 on M5Stack Grey
+//   [OK]  9/8  : PORT-C pins on M5CoreS3
+//   [OK] 53/54 : PORT-A pins on M5Tab5
 
-// #define DP_P0  9  // always enabled
-// #define DM_P0  8  // always enabled
-
-#define DP_P0  16  // always enabled
-#define DM_P0  17  // always enabled
-
-//#define DP_P0  16  // always enabled
-//#define DM_P0  17  // always enabled
-#define DP_P1  -1
-#define DM_P1  -1
-#define DP_P2  -1
-#define DM_P2  -1
-#define DP_P3  -1
-#define DM_P3  -1
+#if defined ARDUINO_M5STACK_FIRE || defined ARDUINO_M5Stack_Core_ESP32
+  #define DP_P0  16
+  #define DM_P0  17
+  #define DP_P1  -1
+  #define DM_P1  -1
+  #define DP_P2  -1
+  #define DM_P2  -1
+  #define DP_P3  -1
+  #define DM_P3  -1
+#elif defined ARDUINO_M5STACK_CORES3
+  #define DP_P0   9 // PortB
+  #define DM_P0   8 // PortB
+  #define DP_P1   1 // PortA
+  #define DM_P1   2 // PortA
+  #define DP_P2   18 // PortC
+  #define DM_P2   17 // PortC
+  #define DP_P3  -1
+  #define DM_P3  -1
+#elif defined ARDUINO_M5STACK_TAB5
+  #define DP_P0  53
+  #define DM_P0  54
+  #define DP_P1  -1
+  #define DM_P1  -1
+  #define DP_P2  -1
+  #define DM_P2  -1
+  #define DP_P3  -1
+  #define DM_P3  -1
+#else
+  #warning "No valid pins profile detexted, please edit and comment this out"
+  #define DP_P0  -1
+  #define DM_P0  -1
+  #define DP_P1  -1
+  #define DM_P1  -1
+  #define DP_P2  -1
+  #define DM_P2  -1
+  #define DP_P3  -1
+  #define DM_P3  -1
+#endif
 
 KbdRptParser Prs;
 
-// keyboard data parser to pass to the USB driver as a callback
-static void m5_USB_PrintCB(uint8_t usbNum, uint8_t byte_depth, uint8_t* data, uint8_t data_len)
+static void onHIDReport(uint8_t usb_num, int iface_num, int edp_num, hid_msg_t* hid_report)
 {
-  Prs.Parse( usbNum, data_len, data );
+  // forward to kbdparser, to draw keys
+  Prs.Parse( usb_num, hid_report->len, hid_report->data );
 }
 
 
-// USB detection callback
-static void my_USB_DetectCB( uint8_t usbNum, void * dev )
+static void onInterfaceDescritor(uint8_t usb_num, int cfg_num, int iface_num, tusb_desc_interface_t* desc_itf, size_t len)
 {
-  sDevDesc *device = (sDevDesc*)dev;
-  printf("New device detected on USB#%d\n", usbNum);
-  printf("desc.bcdUSB             = 0x%04x\n", device->bcdUSB);
-  printf("desc.bDeviceClass       = 0x%02x\n", device->bDeviceClass);
-  printf("desc.bDeviceSubClass    = 0x%02x\n", device->bDeviceSubClass);
-  printf("desc.bDeviceProtocol    = 0x%02x\n", device->bDeviceProtocol);
-  printf("desc.bMaxPacketSize0    = 0x%02x\n", device->bMaxPacketSize0);
-  printf("desc.idVendor           = 0x%04x\n", device->idVendor);
-  printf("desc.idProduct          = 0x%04x\n", device->idProduct);
-  printf("desc.bcdDevice          = 0x%04x\n", device->bcdDevice);
-  printf("desc.iManufacturer      = 0x%02x\n", device->iManufacturer);
-  printf("desc.iSerialNumber      = 0x%02x\n", device->iSerialNumber);
-  printf("desc.bNumConfigurations = 0x%02x\n", device->bNumConfigurations);
-  // if( device->iProduct == mySupportedIdProduct && device->iManufacturer == mySupportedManufacturer ) {
-  //   myListenUSBPort = usbNum;
-  // }
+  if( !desc_itf ) return;
+  if( desc_itf->bInterfaceClass == 0x03 ) { // interface is HID and protocol is keyboard
+    switch( desc_itf->bInterfaceProtocol ) {
+      case 0x01: // is keyboard
+        // enable caps lock to match C64 default case
+        Prs.toggleCapsLock(usb_num);
+      break;
+      case 0x00:// is gamepad
+      case 0x02:// is mouse
+      break;
+    }
+  }
+}
+
+// USB detection callback
+static void onDeviceDetect( uint8_t usb_num, tusb_desc_device_t* device )
+{
+  if(!device) return;
+  // get some labels
+  printf("*Device Descriptor on USB port #%d:\n", usb_num);
+  printf("  bLength             %u\n"        , device->bLength);
+  printf("  bDescriptorType     %u\n"        , device->bDescriptorType);
+  printf("  bcdUSB              %04x\n"      , device->bcdUSB);
+  printf("  bDeviceClass        %u\n"     , device->bDeviceClass );
+  printf("  bDeviceSubClass     %u\n"     , device->bDeviceSubClass );
+  printf("  bDeviceProtocol     %u\n"     , device->bDeviceProtocol );
+  printf("  bMaxPacketSize0     %u\n"        , device->bMaxPacketSize0);
+  printf("  idVendor            0x%04x\n" , device->idVendor );
+  printf("  idProduct           0x%04x\n" , device->idProduct );
+  printf("  bcdDevice           %04x\n"      , device->bcdDevice);
+  printf("  iManufacturer       %u\n"        , device->iManufacturer);
+  printf("  iProduct            %u\n"        , device->iProduct);
+  printf("  iSerialNumber       %u\n"        , device->iSerialNumber);
+  printf("  bNumConfigurations  %u\n", device->bNumConfigurations);
 }
 
 
@@ -68,11 +105,21 @@ void setup()
   Serial.println("USB Test");
   delay(1000);
 
+  // Explicitly enable 5V on M5-Bus where available
+  M5.Power.setExtOutput(true, m5::ext_port_mask_t::ext_PA);
+
   tft.fillScreen( bgcolor );
   tft.setTextSize(2);
   tft.setFont( &Font8x8C64 );
   tft.setTextColor( fgcolor, bgcolor );
   tft.setTextDatum( TL_DATUM );
+
+  #if defined ARDUINO_M5STACK_TAB5
+    tft.setRotation(1);        // ... or 3 if you need the power cable on the other side
+    USH.setTaskCore( 0 );      // disable CDC if you need this to run on core 1
+    USH.setTaskPriority( 16 ); // higher is better, avoid going lower than 5
+    tft.setTextSize(4);        // use a bigger font size (screen is 1280*720)
+  #endif
 
   // fortunately this is a monotype font :-)
   fontWidth  = tft.fontHeight(&Font8x8C64);
@@ -80,9 +127,12 @@ void setup()
   // guess screenBuffer width/height from display mode
   screenColumns = tft.width() / fontWidth;
   screenRows    = tft.height() / fontHeight;
-  screenBuffer = (char*)calloc( (screenColumns*screenRows)+1, sizeof(char) );
+  screenBufSize = screenColumns*screenRows;
+  screenBuffer = (char*)calloc( screenBufSize+1, sizeof(char) );
   if( screenBuffer == NULL ) {
-    Serial.println("Can't allocate screen buffer, aborting");
+    // NOTE: A 320x240 text buffer using a 8x8 font tft.setTextSize(1) can hold 40x30 characters (=1200 bytes)
+    Serial.println("Can't allocate text buffer, aborting");
+    tft.print("OOM Error");
     while(1);
   }
 
@@ -102,10 +152,10 @@ void setup()
   // init blinky
   blinkCursor();
 
-  USH.setOnConfigDescCB( Default_USB_ConfigDescCB );
-  USH.setOnIfaceDescCb( Default_USB_IfaceDescCb );
-  USH.setOnHIDDevDescCb( Default_USB_HIDDevDescCb );
-  USH.setOnEPDescCb( Default_USB_EPDescCb );
+  USH.setOnHIDReport( onHIDReport );
+  USH.setOnIfaceDescCb( onInterfaceDescritor );
+  USH.setTaskTicker( blinkCursor );
+  USH.setOndetectCb( onDeviceDetect ); // optional
 
   // init the USB Host
   USH.init(
@@ -114,10 +164,7 @@ void setup()
       DP_P1, DM_P1,
       DP_P2, DM_P2,
       DP_P3, DM_P3
-    },
-    my_USB_DetectCB,
-    m5_USB_PrintCB,
-    blinkCursor
+    }
   );
 }
 

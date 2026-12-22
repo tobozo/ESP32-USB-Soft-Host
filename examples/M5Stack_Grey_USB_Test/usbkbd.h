@@ -90,7 +90,6 @@ class KeyboardReportParser
 
     virtual uint8_t HandleLockingKeys(uint8_t usbNum, uint8_t key)
     {
-      uint8_t old_keys = kbdLockingKeys.bLeds;
       switch(key) {
         case UHS_HID_BOOT_KEY_NUM_LOCK:
           kbdLockingKeys.kbdLeds.bmNumLock = ~kbdLockingKeys.kbdLeds.bmNumLock;
@@ -101,10 +100,6 @@ class KeyboardReportParser
         case UHS_HID_BOOT_KEY_SCROLL_LOCK:
           kbdLockingKeys.kbdLeds.bmScrollLock = ~kbdLockingKeys.kbdLeds.bmScrollLock;
         break;
-      }
-      if(old_keys != kbdLockingKeys.bLeds) {
-        // send report with modified led statuses
-        usbSetFlags(usbNum, kbdLockingKeys.bLeds );
       }
       return 0;
     };
@@ -137,20 +132,20 @@ void KeyboardReportParser::Parse(uint8_t usbNum, uint8_t len, uint8_t *buf)
   }
 
   for (uint8_t i = 2; i < 8; i++) {
-    bool down = false;
-    bool up = false;
+    bool down = true;
+    bool up = true;
 
     for (uint8_t j = 2; j < 8; j++) {
       if (buf[i] == prevState.bInfo[j] && buf[i] != 1)
-        down = true;
+        down = false;
       if (buf[j] == prevState.bInfo[i] && prevState.bInfo[i] != 1)
-        up = true;
+        up = false;
     }
-    if (!down) {
+    if (down) {
       HandleLockingKeys(usbNum, buf[i]);
       OnKeyDown(*buf, buf[i]);
     }
-    if (!up)
+    if (up)
       OnKeyUp(prevState.bInfo[0], prevState.bInfo[i]);
   }
   for (uint8_t i = 0; i < 8; i++)
