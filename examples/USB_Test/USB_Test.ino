@@ -333,7 +333,6 @@ static void onHIDReport(uint8_t usb_num, int iface_num, int edp_num, hid_msg_t* 
     printf("0x%02x ", hidMsg->data[k] );
   }
   printf("\n");
-
 }
 
 
@@ -399,7 +398,7 @@ void setup()
   #endif
 
   // USH.setTaskCore( xPortGetCoreID() ); // Default=ARDUINO_RUNNING_CORE, core 1 recommended on models with builtin USB unless USB-CDC is enabled
-  USH.setTaskPriority( 4 ); // Default=5. Set higher if detection stutters (enumeration storm), or lower if detection lags.
+  // USH.setTaskPriority( 4 ); // Default=5. Set higher if detection stutters (enumeration storm), or lower if detection lags.
 
   if( ! USH.init( USH_Pins_Config ) ) {
     printf("USB Soft Host init Failed :(\n");
