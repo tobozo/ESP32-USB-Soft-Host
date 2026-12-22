@@ -29,6 +29,37 @@ void defaultOnHIDDevDescCb(uint8_t usb_num, int cfg_num, int iface_num, int hid_
 void defaultOnEPDescCb(uint8_t usb_num, int cfg_num, int intfCount, int edp_num, hid_endpoint_descriptor_t*epd, size_t len);
 void defaultOnDataCB(uint8_t ifaceNum, uint8_t byte_depth, const uint8_t* data, uint8_t data_len); // kept for debugging, use onInterfaceData(Default_DataCb) instead
 
+// user callback signatures shared with upper layer
+typedef void(*ush_onplug)( uint8_t usb_num );
+typedef void(*ush_onunplug)( uint8_t usb_num );
+typedef void(*ush_ondetect)( uint8_t usb_num, usb_dev_descriptor_t* device );
+typedef void(*ush_onhidreport)(uint8_t usb_num, int ifaceCount, int edp_num, hid_msg_t* hidMsg);
+typedef void(*ush_ondisconnect)( uint8_t usb_num );
+typedef void(*ush_onconfigdesc)( uint8_t ref, int cfg_num, hid_config_descriptor_t *lcfg, size_t len );
+typedef void(*ush_onifacedesc)( uint8_t ref, int cfg_num, int iface_num, hid_iface_descriptor_t* sIntf, size_t len);
+typedef void(*ush_onhiddevdesc)( uint8_t ref, int cfg_num, int iface_num, int hid_dev_num, hid_dev_descriptor_t*hid, size_t len);
+typedef void(*ush_onepdesc)( uint8_t ref, int cfg_num, int iface_num, int edp_num, hid_endpoint_descriptor_t*epd, size_t len);
+typedef void(*ush_print)( uint8_t usb_num, uint8_t byte_depth, const uint8_t* data, uint8_t data_len ); // kept for debug
+//typedef void(*ush_onblinkcb)( uint8_t usb_num, int on_off );
+typedef void(*ush_ontick)();
+
+// user callbacks holder
+typedef struct
+{
+  ush_onplug        onPlug                ;
+  ush_onunplug      onUnplug              ;
+  ush_onhidreport   onHIDReport           ;
+  ush_ondetect      onDeviceDetect        ;
+  ush_onconfigdesc  onConfigDescriptor    ;
+  ush_onifacedesc   onInterfaceDescriptor ;
+  ush_onhiddevdesc  onDeviceDescriptor    ;
+  ush_onepdesc      onEndpointDescriptor  ;
+  ush_ondisconnect  onDisconnect          ;
+  ush_onblinkcb     onActivity            ;
+  ush_print         onData                ;
+  ush_ontick        onTaskTick            ;
+} ush_callbacks_t;
+
 
 // Descriptors storage for active devices.
 // This is ugly, don't rely on this as it'll hopefully be replaced soon.
@@ -45,7 +76,7 @@ struct ush_hid_full_device_t
   #define NUM_HID_DESC   2
   #define NUM_EDP_DESC   2
 
-  usb_dev_descriptor_t dev_desc{0};
+  usb_dev_descriptor_t dev_desc = usb_dev_descriptor_t();
   hid_config_descriptor_t cfg_desc[NUM_CFG_DESC];
   hid_iface_descriptor_t iface_desc[NUM_CFG_DESC][NUM_IFACE_DESC];
   hid_dev_descriptor_t hid_dev_desc[NUM_IFACE_DESC][NUM_HID_DESC];

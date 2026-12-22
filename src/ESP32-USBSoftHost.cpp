@@ -245,7 +245,7 @@ void USB_SOFT_HOST::onData( uint8_t usb_num, uint8_t byte_depth, const uint8_t* 
 }
 
 
-ush_hid_full_device_t USB_SOFT_HOST::hid_devices[4] = {0,0,0,0};
+ush_hid_full_device_t USB_SOFT_HOST::hid_devices[4] = { ush_hid_full_device_t(), ush_hid_full_device_t(), ush_hid_full_device_t(), ush_hid_full_device_t() };
 
 
 // user callbacks
@@ -518,8 +518,8 @@ void USB_SOFT_HOST::HIDTask(void *arg)
             u->onDeviceDetect( msg.usb_num, dev_desc, desc_buf, desc_len );
         break;
         case USH_HID_MSG: // keypress, release, mouse move, etc, max 64 bytes of data
-          u->onHIDReport( msg.usb_num, msg.iface_num, msg.edp_num-1, msg.hidMsg );
-          u->onData( msg.iface_num, 32, msg.hidMsg->data, msg.hidMsg->len ); // for debug
+          u->onHIDReport( msg.usb_num, msg.iface_num, msg.edp_num-1, msg.report );
+          u->onData( msg.iface_num, 32, msg.report->data, msg.report->len ); // for debug
         break;
         default: break;
 
@@ -636,11 +636,11 @@ void defaultOnDisconnectCB( uint8_t usb_num )
 // }
 
 
-void defaultOnDataCb(uint8_t usb_num, int ifaceNum, int edp_num, hid_msg_t* hidMsg)
+void defaultOnDataCb(uint8_t usb_num, int ifaceNum, int edp_num, hid_msg_t* report)
 {
   printf("Port: %d, iface: %d/%d ", usb_num, ifaceNum, edp_num);
-  for( int k = 0; k < hidMsg->len; k++ ) {
-    printf("0x%02x ", hidMsg->data[k] );
+  for( int k = 0; k < report->len; k++ ) {
+    printf("0x%02x ", report->data[k] );
   }
   printf("\n");
 }
